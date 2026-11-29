@@ -75,6 +75,15 @@ async function refreshAccessToken(): Promise<boolean> {
 export interface ApiFetchOptions extends RequestInit {
   /** Per-call override. Pass `null` to disable the timeout entirely (SSE never uses apiFetch, so this is only for the rare long-running request). */
   timeoutMs?: number | null;
+  /**
+   * Background callers (the offline sync engine) must NOT hijack the screen:
+   * when the session cannot be refreshed, throw `{status: 401}` instead of
+   * clearing tokens and redirecting to /login. The caller keeps its work
+   * queued and waits for the user to sign in again.
+   */
+  noAuthRedirect?: boolean;
+  /** Called with every HTTP response (ok or not) before it is parsed; used to read the server's Date header. */
+  onResponse?: (res: Response) => void;
 }
 
 /**
@@ -111,11 +120,38 @@ async function timedFetch(url: string, init: RequestInit, timeoutMs: number | nu
   }
 }
 
+/**
+ * Reads `{message, code}` out of any error body the backend sends. Two shapes
+ * exist: the app's own `{ error: { code, message } }` (AppError) and FastAPI's
+ * default `{ detail: ... }` for a raised HTTPException, where `detail` may be
+ * a string OR an object such as `{ code: "BUSINESS_SUSPENDED", message }`
+ * (backend/app/core/rbac.py) OR a list (validation errors). The message is
+ * ALWAYS a string: it used to be the raw `detail` object for the rbac shape,
+ * which React then tried to render as a child and crashed the whole app to
+ * the error boundary (Souk e2e 8d: a sale after the event was cancelled).
+ */
+export function parseErrorBody(body: unknown, fallback: string): { message: string; code?: string } {
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const err = (b.error && typeof b.error === "object" ? b.error : null) as Record<string, unknown> | null;
+  const detail = b.detail;
+  const detailObj = (detail && typeof detail === "object" && !Array.isArray(detail) ? detail : null) as Record<string, unknown> | null;
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
+  const message =
+    str(err?.message) ??
+    str(detail) ??
+    str(detailObj?.message) ??
+    (Array.isArray(detail) ? str((detail[0] as { msg?: unknown } | undefined)?.msg) : undefined) ??
+    str(b.message) ??
+    fallback;
+  const code = str(err?.code) ?? str(detailObj?.code);
+  return code ? { message, code } : { message };
+}
+
 export async function apiFetch<T>(
   path: string,
   options: ApiFetchOptions = {}
 ): Promise<T> {
-  const { timeoutMs, ...requestInit } = options;
+  const { timeoutMs, noAuthRedirect, onResponse, ...requestInit } = options;
   const tokens = getStoredTokens();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -143,6 +179,8 @@ export async function apiFetch<T>(
         headers["Authorization"] = `Bearer ${newTokens.access_token}`;
       }
       res = await timedFetch(`${BASE_URL}${path}`, { ...requestInit, headers }, timeoutMs);
+    } else if (noAuthRedirect) {
+      throw { message: "Session expired", status: 401 } as ApiFetchError;
     } else {
       clearTokens();
       window.location.href = "/login";
@@ -150,14 +188,16 @@ export async function apiFetch<T>(
     }
   }
 
+  onResponse?.(res);
+
   if (!res.ok) {
     let message = "Request failed";
     let code: string | undefined;
     try {
       const body = await res.json();
-      // Backend returns { error: { code, message, details } } — parse nested format
-      message = body?.error?.message || body?.detail || body?.message || message;
-      code = typeof body?.error?.code === "string" ? body.error.code : undefined;
+      // Backend returns { error: { code, message, details } } or FastAPI's
+      // { detail } — see parseErrorBody.
+      ({ message, code } = parseErrorBody(body, message));
       console.error(`API ${res.status}:`, body?.error || body);
     } catch (parseError) {
       // Response body is not JSON (e.g. empty 500 from a proxy). Log for Sentry.
@@ -300,7 +340,7 @@ export async function fetchStaffDirectory(
     let message = "Store not found. Check the code and try again.";
     try {
       const body = await res.json();
-      message = body?.error?.message || body?.detail || message;
+      message = parseErrorBody(body, message).message;
     } catch {
       // non-JSON error body — keep the default message
     }
