@@ -10,7 +10,8 @@ import { formatCurrency, formatDateTime, getStatusColor, cn } from "@/lib/utils"
 import { printReceiptViaBridge } from "@/lib/pos-printing/runtime";
 import StatusActions from "@/components/StatusActions";
 import DeliveryFeePanel from "@/components/DeliveryFeePanel";
-import KitchenSlip, { printKitchenSlip } from "@/components/KitchenSlip";
+import { useKitchenTicketPrinter } from "@/components/KitchenTickets";
+import { getKitchenPrintRecord } from "@/lib/kitchenPrintLog";
 import CustomerReceipt, { printCustomerReceipt } from "@/components/CustomerReceipt";
 import ReceiptSendDialog from "@/components/pos/ReceiptSendDialog";
 import { useAuth } from "@/lib/auth";
@@ -23,7 +24,6 @@ export default function OrderDetail() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const [showSlip, setShowSlip] = useState(false);
   const [showReceipt, setShowReceipt] = useState(false);
   const [receiptDocument, setReceiptDocument] = useState<ReceiptDocument | null>(null);
   const [receiptError, setReceiptError] = useState<string | null>(null);
@@ -56,13 +56,22 @@ export default function OrderDetail() {
     queryClient.invalidateQueries({ queryKey: ["live-orders"] });
   };
 
+  // Kitchen slips in the business's kitchen_ticket_mode. A manual print is
+  // always allowed; if this device printed the order before, every slip says
+  // "REPRINT #n" so the kitchen never mistakes it for a new order.
+  const { printKitchenTickets, kitchenPrintFailed, kitchenPrintElement } = useKitchenTicketPrinter({
+    businessId: user?.business_id,
+    businessName: user?.business_name ?? undefined,
+    paperWidthMm: posSettings?.receipt_paper_width_mm,
+    mode: posSettings?.kitchen_ticket_mode,
+  });
+  const [kitchenPrintCount, setKitchenPrintCount] = useState(0);
+  const alreadyPrinted =
+    kitchenPrintCount > 0 || (!!user?.business_id && !!orderId && getKitchenPrintRecord(user.business_id, orderId) !== null);
+
   const handlePrint = () => {
-    setShowSlip(true);
-    // Wait for render, then print
-    setTimeout(() => {
-      printKitchenSlip();
-      setShowSlip(false);
-    }, 100);
+    if (!order) return;
+    void printKitchenTickets(order, "manual").then(() => setKitchenPrintCount((n) => n + 1));
   };
 
   // A reprint must be recorded server-side (the audit event) BEFORE it is
@@ -137,11 +146,7 @@ export default function OrderDetail() {
     // useTouchKeyboardSpacerStyle used inside dialogs.
     <div className="min-h-app bg-background" style={{ paddingBottom: "calc(2rem + max(var(--touch-keyboard-height, 0px), var(--safe-area-bottom)))" }}>
       {/* Kitchen Slip (hidden, only rendered for printing) */}
-      {showSlip && (
-        <div className="fixed top-0 left-0 z-[9999]">
-          <KitchenSlip order={order} businessName={user?.business_name ?? undefined} />
-        </div>
-      )}
+      {kitchenPrintElement}
 
       {/* Customer Receipt (hidden, only rendered for printing) — built from
           the backend's own receipt document, never from `order` directly. */}
@@ -176,8 +181,13 @@ export default function OrderDetail() {
             <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
             <rect x="6" y="14" width="12" height="8" />
           </svg>
-          Print Kitchen Slip
+          {alreadyPrinted ? "Reprint Kitchen Tickets" : "Print Kitchen Tickets"}
         </button>
+        {kitchenPrintFailed && (
+          <p role="alert" className="text-center text-xs text-destructive">
+            Kitchen tickets did not print. Check the printer, then try again.
+          </p>
+        )}
 
         <button
           onClick={handlePrintReceipt}

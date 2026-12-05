@@ -432,6 +432,9 @@ export interface POSSettings {
   receipt_auto_print: boolean;
   receipt_copies: number;
   print_kitchen_receipt: boolean;
+  // How kitchen slips are split (migration 0096; lib/kitchenTickets.ts).
+  // Optional: absent on a backend that predates it — treated as CONSOLIDATED.
+  kitchen_ticket_mode?: "CONSOLIDATED" | "PER_LINE" | "PER_UNIT";
 
   // Inventory — gates the quick-wastage action on the till
   inventory_enabled: boolean;

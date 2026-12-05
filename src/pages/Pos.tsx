@@ -26,6 +26,9 @@ import ReceiptSendDialog from "@/components/pos/ReceiptSendDialog";
 import EmptyState from "@/components/EmptyState";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth";
+import { useToast } from "@/hooks/use-toast";
+import { useKitchenTicketPrinter } from "@/components/KitchenTickets";
+import { enqueuePrint } from "@/lib/printQueue";
 import { useBrand } from "@/lib/brand-provider";
 import { RestaurantMark } from "@/components/RestaurantIdentity";
 import { Plus, ShoppingBag, Printer, Wallet, Inbox, PartyPopper, Loader2, RefreshCw, MessageCircle, AlertTriangle } from "lucide-react";
@@ -158,6 +161,15 @@ export default function Pos() {
   const { data: posSettings = null } = useQuery({
     queryKey: ["pos-settings"],
     queryFn: () => apiClient.get<POSSettings>("/v1/business/pos/settings"),
+  });
+
+  // Kitchen slips after a sale (posSettings.print_kitchen_receipt), split per
+  // posSettings.kitchen_ticket_mode. Same print queue as the receipt.
+  const { printKitchenTickets, retryKitchenPrint, kitchenPrintFailed, kitchenPrintElement } = useKitchenTicketPrinter({
+    businessId: user?.business_id,
+    businessName: brandName,
+    paperWidthMm: posSettings?.receipt_paper_width_mm,
+    mode: posSettings?.kitchen_ticket_mode,
   });
 
   // Entitlement only. A `true` here means the module is switched on for this
@@ -422,35 +434,42 @@ export default function Pos() {
   // was created and the draft/idempotency state was cleared) — a failure
   // here can NEVER cause a second POST to /pos/orders, only a "receipt
   // didn't print" banner with a retry that re-fetches, never re-submits.
-  async function printReceiptForOrder(orderId: string, auto = false) {
-    try {
-      const doc = await fetchReceiptDocument(orderId);
-      setReceiptDocument(doc);
-      setPrintFailed(false);
-      // ESC/POS profile -> raw bytes through the print bridge (exact width,
-      // cut and drawer-capable printer). Anything else -> the browser flow
-      // below with the fixed flow layout. The automatic after-sale print uses
-      // a stable job id so a double finish can never print twice; a staff
-      // tap uses a fresh one so a deliberate reprint always goes out.
-      const bridged = await printReceiptViaBridge(doc, auto ? `receipt:${orderId}` : `receipt:${orderId}:${Date.now()}`);
-      if (bridged.handled) {
-        if (!bridged.ok) setPrintFailed(true);
-        return;
-      }
-      setShowReceipt(true);
-      // One frame for the hidden receipt to mount before window.print().
-      setTimeout(() => {
-        try {
-          printCustomerReceipt();
-        } catch {
-          setPrintFailed(true);
-        } finally {
-          setShowReceipt(false);
+  // Runs through the shared print queue so the receipt is printed and
+  // unmounted before any kitchen slips for the same sale are mounted.
+  function printReceiptForOrder(orderId: string, auto = false) {
+    return enqueuePrint(async () => {
+      try {
+        const doc = await fetchReceiptDocument(orderId);
+        setReceiptDocument(doc);
+        setPrintFailed(false);
+        // ESC/POS profile -> raw bytes through the print bridge (exact width,
+        // cut and drawer-capable printer). Anything else -> the browser flow
+        // below with the fixed flow layout. The automatic after-sale print uses
+        // a stable job id so a double finish can never print twice; a staff
+        // tap uses a fresh one so a deliberate reprint always goes out.
+        const bridged = await printReceiptViaBridge(doc, auto ? `receipt:${orderId}` : `receipt:${orderId}:${Date.now()}`);
+        if (bridged.handled) {
+          if (!bridged.ok) setPrintFailed(true);
+          return;
         }
-      }, 100);
-    } catch {
-      setPrintFailed(true);
-    }
+        setShowReceipt(true);
+        // One frame for the hidden receipt to mount before window.print().
+        await new Promise<void>((resolve) =>
+          setTimeout(() => {
+            try {
+              printCustomerReceipt();
+            } catch {
+              setPrintFailed(true);
+            } finally {
+              setShowReceipt(false);
+              resolve();
+            }
+          }, 100),
+        );
+      } catch {
+        setPrintFailed(true);
+      }
+    });
   }
 
   // Shared by both a normal checkout success and the recovery flow (a
@@ -482,6 +501,12 @@ export default function Pos() {
     // second time.
     if (posSettings?.receipt_auto_print !== false) {
       void printReceiptForOrder(order.id, true);
+    }
+    // Kitchen slips: once per order on this device ("auto" is skipped if
+    // already printed), queued after the receipt. Same rule as the receipt:
+    // a printer problem never touches the saved sale.
+    if (posSettings?.print_kitchen_receipt === true) {
+      void printKitchenTickets(order, "auto");
     }
   }
 
@@ -1103,6 +1128,19 @@ export default function Pos() {
                 </p>
               </div>
             )}
+            {kitchenPrintFailed && (
+              <div className="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-center">
+                <p className="text-sm font-semibold text-destructive">Kitchen tickets did not print</p>
+                <p className="mt-1 text-xs text-muted-foreground">The sale is saved. Check the printer, then try again.</p>
+                <button
+                  type="button"
+                  onClick={retryKitchenPrint}
+                  className="mt-2 min-h-[44px] rounded-lg border border-destructive/40 px-4 text-sm font-medium text-destructive"
+                >
+                  Print kitchen tickets
+                </button>
+              </div>
+            )}
             {/* Receipt step: an explicit choice rather than a silent print —
                 Print/Both reuse the exact same print flow as the old
                 single "Print receipt" button above (still the only thing
@@ -1202,6 +1240,7 @@ export default function Pos() {
           <CustomerReceipt document={receiptDocument} />
         </div>
       )}
+      {kitchenPrintElement}
 
       {/* Mobile-style layout (any portrait viewport — see isLandscapePOS
           above): floating cart bar opens a dialog with the same CartPanel */}

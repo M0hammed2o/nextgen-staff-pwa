@@ -8,7 +8,7 @@ interface CustomerReceiptProps {
 /**
  * Customer-facing tax-invoice-capable receipt — a pure renderer of the
  * backend's ReceiptDocument (backend/app/receipts/document.py). Distinct
- * from KitchenSlip.tsx, which is an internal prep slip (no prices, no
+ * from KitchenTickets.tsx, which renders the internal prep slips (no prices, no
  * tenant/VAT details) and does NOT need to go through this document.
  *
  * KNOWN_BUGS BUG-0045 (fixed here): this component used to be a hand-built
@@ -20,7 +20,7 @@ interface CustomerReceiptProps {
  * Receipts settings page can never drift apart. Every money value is
  * printed via its pre-formatted `*_display` string, never recomputed here.
  *
- * Same hidden-div + window.print() pattern as KitchenSlip.tsx.
+ * Same hidden-element + window.print() approach as KitchenTickets.tsx.
  */
 // Destructured/aliased to `doc` at the parameter level (never a local
 // named `document`) — this component would otherwise shadow the global

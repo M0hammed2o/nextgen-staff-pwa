@@ -1,0 +1,149 @@
+{
+ "id": "43ca71c3-00db-4503-9c4f-f3b72b4bcf60",
+ "order_number": "BO-000002",
+ "status": "ACCEPTED",
+ "payment_status": "PAID",
+ "payment_method": "SPLIT",
+ "payment_reference": null,
+ "payment_link_url": null,
+ "payment_required": false,
+ "paid_at": "2026-12-05T20:51:36.968163Z",
+ "order_mode": "PICKUP",
+ "table_number": null,
+ "source": "POS",
+ "cash_tendered_cents": null,
+ "change_due_cents": null,
+ "till_session_id": "bef808b4-2092-4b35-9353-acbb3353ebf6",
+ "created_by_user_id": "e10f3b8f-6695-4e00-bd7c-7ca55267ea91",
+ "subtotal_cents": 13700,
+ "delivery_fee_cents": 0,
+ "discount_cents": 0,
+ "tax_cents": 0,
+ "discount_reason": null,
+ "loyalty_discount_cents": 0,
+ "loyalty_reward_id": null,
+ "loyalty_points_redeemed": 0,
+ "loyalty_reward_name": null,
+ "total_cents": 13700,
+ "currency": "ZAR",
+ "refund_reference": null,
+ "refund_amount_cents": null,
+ "refunded_at": null,
+ "customer_name": null,
+ "phone_number": null,
+ "delivery_address": null,
+ "estimated_ready_at": null,
+ "confirmed_at": "2026-12-05T20:51:36.968163Z",
+ "accepted_at": "2026-12-05T20:51:36.968163Z",
+ "ready_at": null,
+ "completed_at": null,
+ "special_instructions": null,
+ "cancelled_reason": null,
+ "items": [
+  {
+   "id": "b43be0e1-1eb6-4586-ab69-596f3512bcce",
+   "menu_item_id": "e6b2aa30-40df-4f9c-88d5-392ed2b83180",
+   "name_snapshot": "Ai-Milk Tea Pearl",
+   "unit_price_cents": 4500,
+   "quantity": 2,
+   "line_total_cents": 9000,
+   "options_snapshot": null,
+   "add_ons_snapshot": [
+    {
+     "name": "Boba",
+     "quantity": 2,
+     "add_on_id": "39ea87eb-faed-4375-bdd2-1063138e3d6c",
+     "price_cents": 250
+    }
+   ],
+   "selected_options_snapshot": [
+    {
+     "group_id": "cup_size",
+     "option_id": "cup_l",
+     "group_name": "Cup size",
+     "option_name": "L (700 ml)",
+     "price_delta_cents": 500
+    },
+    {
+     "group_id": "sugar",
+     "option_id": "sugar_50",
+     "group_name": "Sugar level",
+     "option_name": "50%",
+     "price_delta_cents": 0
+    },
+    {
+     "group_id": "ice",
+     "option_id": "ice_less",
+     "group_name": "Ice level",
+     "option_name": "Less ice",
+     "price_delta_cents": 0
+    }
+   ],
+   "removed_ingredients_snapshot": null,
+   "special_instructions": "extra cold",
+   "is_ad_hoc_price": false
+  },
+  {
+   "id": "5f4c23eb-f013-4e76-9313-8a5c352ad399",
+   "menu_item_id": "d9adb99c-364e-407f-a689-3cd10aa6bd26",
+   "name_snapshot": "Sund-Ai Strawberry",
+   "unit_price_cents": 4700,
+   "quantity": 1,
+   "line_total_cents": 4700,
+   "options_snapshot": null,
+   "add_ons_snapshot": [
+    {
+     "name": "Strawberry Jam",
+     "quantity": 1,
+     "add_on_id": "7fc12577-59e7-4ad2-84cf-f9bdfe82adf9",
+     "price_cents": 700
+    }
+   ],
+   "selected_options_snapshot": [
+    {
+     "group_id": "cup_size",
+     "option_id": "cup_u",
+     "group_name": "Cup size",
+     "option_name": "U (400 ml)",
+     "price_delta_cents": 0
+    },
+    {
+     "group_id": "flavour",
+     "option_id": "fl_van_wildberry",
+     "group_name": "Ice cream flavour",
+     "option_name": "Mix Vanilla + Wild Berry",
+     "price_delta_cents": 0
+    }
+   ],
+   "removed_ingredients_snapshot": null,
+   "special_instructions": null,
+   "is_ad_hoc_price": false
+  }
+ ],
+ "payment_allocations": [
+  {
+   "payment_method": "CASH",
+   "amount_cents": 5000,
+   "cash_tendered_cents": 5000,
+   "change_due_cents": 0,
+   "payment_reference": null,
+   "provider": null,
+   "paid_at": null,
+   "provider_refund_status": null,
+   "provider_refund_confirmed_at": null
+  },
+  {
+   "payment_method": "CARD",
+   "amount_cents": 8700,
+   "cash_tendered_cents": null,
+   "change_due_cents": null,
+   "payment_reference": "rehearsal",
+   "provider": null,
+   "paid_at": null,
+   "provider_refund_status": null,
+   "provider_refund_confirmed_at": null
+  }
+ ],
+ "created_at": "2026-12-05T20:51:36.973621Z",
+ "updated_at": "2026-12-05T20:51:36.973621Z"
+}
