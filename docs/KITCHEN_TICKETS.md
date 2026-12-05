@@ -22,8 +22,19 @@ Every slip shows the order number, date and time, product, quantity, each chosen
 - **Reprints**: the order screen button reads "Reprint Kitchen Tickets" once printed. Every later print carries `REPRINT #n`.
 - **Failure handling**: if `window.print()` throws, the sale screen shows "Kitchen tickets did not print" with a retry. A retry never touches the order endpoint.
 - **Paper**: 58 or 80 mm, following `receipt_paper_width_mm`. Each slip is its own page.
+- **Weighed lines** print "<name> - <kg>" (no price) and are never merged or split.
+- **Per-unit cap:** `PER_UNIT` falls back to one ticket per item above 50 units, and every slip says so.
+- **Print queue limit:** each print job gets 30 s in the queue (`lib/printQueue.ts`). A stalled receipt download is reported as a failed print and can no longer freeze later prints. A timed-out job never prints late.
+- **Queued paths:** the order screen's receipt print and the offline local slip use the same queue.
+- These four were fixed after an independent review on 2026-12-05.
 
 ## Honest limits
+- **Every tenant's order-screen slip looks slightly different now.** This applies to the "Print Kitchen Tickets" button, even in `CONSOLIDATED` mode:
+  - options print as "Group: value" (was "+ value");
+  - there is no "Status:" line and no "NextGen AI Platform" footer;
+  - it follows the paper width;
+  - it can say REPRINT #n.
+  The content is otherwise the same.
 - `window.print()` gives no success signal. "Printed" means the print dialog opened without an error, not that paper came out.
 - The print log is per device. Two tills printing the same order do not know about each other. A server-side print-job log would fix this (TODO).
 - **Cutting between slips** depends on the printer driver's "cut per page" setting and on the printer having a cutter. This app cannot see or control either.

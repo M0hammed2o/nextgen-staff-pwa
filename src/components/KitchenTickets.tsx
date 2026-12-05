@@ -68,6 +68,7 @@ export function KitchenTicketsDocument({ tickets, paperWidthMm = 80, businessNam
             KITCHEN{t.count > 1 ? ` ${t.index} of ${t.count}` : ""}
           </div>
           <div className="kt-big" style={{ textAlign: "center" }}>#{t.orderNumber ?? "—"}</div>
+          {t.fallbackNote && <div style={{ textAlign: "center", fontWeight: "bold" }}>{t.fallbackNote}</div>}
           <div style={{ textAlign: "center" }}>{formatDateTime(t.createdAt)}</div>
           {t.paid && <div style={{ textAlign: "center", fontWeight: "bold" }}>*** PAID ***</div>}
           <div>
@@ -153,28 +154,39 @@ export function useKitchenTicketPrinter({ businessId, businessName, paperWidthMm
   const [failedOrder, setFailedOrder] = useState<Order | null>(null);
   const autoRequested = useRef(new Set<string>());
 
+  /** Resolves true only when the print dialog was opened without an error; never rejects. */
   const printKitchenTickets = useCallback(
-    (order: Order, kind: "auto" | "manual" = "manual") =>
-      enqueuePrint(async () => {
+    (order: Order, kind: "auto" | "manual" = "manual"): Promise<boolean> => {
+      let printed = false;
+      return enqueuePrint(async (ctx) => {
         const prior = businessId ? getKitchenPrintRecord(businessId, order.id) : null;
         if (kind === "auto") {
           if (prior || autoRequested.current.has(order.id)) return;
           autoRequested.current.add(order.id);
         }
-        const tickets = buildKitchenTickets(order, normaliseKitchenTicketMode(mode));
-        setJob({ tickets, reprintNumber: prior ? prior.prints : 0 });
-        // One frame for the portal to mount before window.print().
-        await new Promise<void>((resolve) => setTimeout(resolve, 100));
         try {
+          const tickets = buildKitchenTickets(order, normaliseKitchenTicketMode(mode));
+          setJob({ tickets, reprintNumber: prior ? prior.prints : 0 });
+          // One frame for the portal to mount before window.print().
+          await new Promise<void>((resolve) => setTimeout(resolve, 100));
+          if (ctx.cancelled()) return;
           window.print();
           if (businessId) recordKitchenPrint(businessId, order.id);
+          printed = true;
           setFailedOrder(null);
         } catch {
           setFailedOrder(order);
         } finally {
           setJob(null);
         }
-      }),
+      }).then(
+        () => printed,
+        () => {
+          setFailedOrder(order); // timed out in the queue
+          return false;
+        },
+      );
+    },
     [businessId, mode],
   );
 

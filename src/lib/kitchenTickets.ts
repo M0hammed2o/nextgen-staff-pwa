@@ -1,4 +1,5 @@
 import type { Order, OrderItem } from "@/types";
+import { formatKg } from "@/lib/weighing";
 
 /**
  * Kitchen ticket splitting — pure, no DOM, no storage.
@@ -42,6 +43,8 @@ export interface KitchenTicketModifier {
 export interface KitchenTicketLine {
   name: string;
   quantity: number;
+  /** Net weight of a weighed (sold-by-weight) line; such a line is never merged or split. */
+  weightGrams: number | null;
   modifiers: KitchenTicketModifier[];
   addOns: Array<{ name: string; quantity: number }>;
   removed: string[];
@@ -52,7 +55,10 @@ export interface KitchenTicket {
   orderId: string;
   orderNumber: string;
   createdAt: string;
+  /** The mode actually used (PER_UNIT falls back to PER_LINE above MAX_UNIT_SLIPS). */
   mode: KitchenTicketMode;
+  /** Printed on every slip when the requested mode was not used, else null. */
+  fallbackNote: string | null;
   /** 1-based position of this slip in the order's set of slips. */
   index: number;
   count: number;
@@ -79,9 +85,12 @@ function lineFromItem(item: OrderItem): KitchenTicketLine {
   const modifiers: KitchenTicketModifier[] = [];
   if (item.variant_label_snapshot) modifiers.push({ label: "Variant", value: item.variant_label_snapshot });
   for (const [label, values] of groups) modifiers.push({ label, value: values.join(", ") });
+  const weighed = item.weight_grams != null && item.weight_grams > 0 ? item.weight_grams : null;
   return {
-    name: item.name_snapshot,
+    // Same "<name> - <kg>" wording as the order screen (lib/weighing.ts orderLineLabel), without the price.
+    name: weighed ? `${item.name_snapshot} - ${formatKg(weighed)}` : item.name_snapshot,
     quantity: item.quantity,
+    weightGrams: weighed,
     modifiers,
     addOns: (item.add_ons_snapshot ?? []).map((a) => ({ name: a.name, quantity: a.quantity ?? 1 })),
     removed: (item.removed_ingredients_snapshot ?? []).map((r) => r.name),
@@ -93,6 +102,7 @@ function lineFromItem(item: OrderItem): KitchenTicketLine {
 export function lineSignature(line: KitchenTicketLine): string {
   return JSON.stringify([
     line.name,
+    line.weightGrams,
     line.modifiers.map((m) => [m.label, m.value]),
     [...line.addOns].sort((a, b) => a.name.localeCompare(b.name)).map((a) => [a.name, a.quantity]),
     [...line.removed].sort(),
@@ -100,26 +110,48 @@ export function lineSignature(line: KitchenTicketLine): string {
   ]);
 }
 
+/**
+ * PER_UNIT never prints more than this many slips for one order; a larger
+ * order (a catering run, a mistyped quantity) falls back to PER_LINE and every
+ * slip says so, instead of emptying the paper roll.
+ */
+export const MAX_UNIT_SLIPS = 50;
+
 function mergeIdentical(lines: KitchenTicketLine[]): KitchenTicketLine[] {
   const merged = new Map<string, KitchenTicketLine>();
-  for (const line of lines) {
-    const key = lineSignature(line);
+  lines.forEach((line, i) => {
+    // Two weighed lines are two different pieces of meat, never "2 x".
+    const key = line.weightGrams ? `weighed:${i}` : lineSignature(line);
     const existing = merged.get(key);
     if (existing) existing.quantity += line.quantity;
     else merged.set(key, { ...line });
-  }
+  });
   return [...merged.values()];
 }
 
 export function buildKitchenTickets(order: Order, mode: KitchenTicketMode): KitchenTicket[] {
   const lines = (order.items ?? []).filter((i) => i.quantity > 0).map(lineFromItem);
 
+  let effective = mode;
+  let fallbackNote: string | null = null;
+  if (mode === "PER_UNIT") {
+    const units = lines.reduce((n, l) => n + (l.weightGrams ? 1 : l.quantity), 0);
+    if (units > MAX_UNIT_SLIPS) {
+      effective = "PER_LINE";
+      fallbackNote = `Large order (${units} units): one ticket per item`;
+    }
+  }
+
   let groups: KitchenTicketLine[][];
-  if (mode === "PER_LINE") {
+  if (effective === "PER_LINE") {
     groups = mergeIdentical(lines).map((l) => [l]);
-  } else if (mode === "PER_UNIT") {
+  } else if (effective === "PER_UNIT") {
     groups = [];
     for (const line of lines) {
+      if (line.weightGrams) {
+        groups.push([line]); // one weighed piece = one slip, weight kept
+        continue;
+      }
       for (let u = 0; u < line.quantity; u += 1) groups.push([{ ...line, quantity: 1 }]);
     }
   } else {
@@ -127,12 +159,13 @@ export function buildKitchenTickets(order: Order, mode: KitchenTicketMode): Kitc
   }
   if (groups.length === 0) groups = [[]];
 
-  const consolidated = mode === "CONSOLIDATED";
+  const consolidated = effective === "CONSOLIDATED";
   return groups.map((g, i) => ({
     orderId: order.id,
     orderNumber: order.order_number,
     createdAt: order.created_at,
-    mode,
+    mode: effective,
+    fallbackNote,
     index: i + 1,
     count: groups.length,
     lines: g,

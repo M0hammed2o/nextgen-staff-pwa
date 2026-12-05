@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Order, OrderItem } from "@/types";
-import { buildKitchenTickets, normaliseKitchenTicketMode } from "@/lib/kitchenTickets";
+import { buildKitchenTickets, normaliseKitchenTicketMode, MAX_UNIT_SLIPS } from "@/lib/kitchenTickets";
 
 /**
  * Kitchen ticket splitting (lib/kitchenTickets.ts). The Ai-CHA example from
@@ -222,6 +222,7 @@ describe("a real server POS order (captured from the production code)", () => {
     expect(t[0].lines[0]).toEqual({
       name: "Ai-Milk Tea Pearl",
       quantity: 1,
+      weightGrams: null,
       modifiers: [
         { label: "Cup size", value: "L (700 ml)" },
         { label: "Sugar level", value: "50%" },
@@ -246,5 +247,47 @@ describe("a real server POS order (captured from the production code)", () => {
     const [c] = buildKitchenTickets(real, "CONSOLIDATED");
     expect(c.lines).toHaveLength(2);
     expect(c.totalCents).toBe(13700);
+  });
+});
+
+
+// Regressions from the independent review (2026-12-05).
+describe("weighed (sold-by-weight) lines", () => {
+  const biltong = (id: string, grams: number) =>
+    item({ id, name_snapshot: "Biltong", quantity: 1, weight_grams: grams, price_per_kg_cents: 45000 } as Partial<OrderItem>);
+
+  it("keep their weight on the slip and never show a price", () => {
+    const [slip] = buildKitchenTickets(order([biltong("w1", 500)]), "CONSOLIDATED");
+    expect(slip.lines[0].name).toMatch(/^Biltong - 0[.,]5/);
+    expect(slip.lines[0].name).not.toContain("R");
+    expect(slip.lines[0].weightGrams).toBe(500);
+  });
+
+  it("PER_LINE never merges two weighed pieces into '2 x'", () => {
+    const t = buildKitchenTickets(order([biltong("w1", 500), biltong("w2", 2000)]), "PER_LINE");
+    expect(t).toHaveLength(2);
+    expect(t.map((x) => x.lines[0].quantity)).toEqual([1, 1]);
+    expect(t.map((x) => x.lines[0].weightGrams)).toEqual([500, 2000]);
+  });
+
+  it("PER_UNIT prints one slip per weighed piece", () => {
+    expect(buildKitchenTickets(order([biltong("w1", 500), biltong("w2", 2000)]), "PER_UNIT")).toHaveLength(2);
+  });
+});
+
+describe("PER_UNIT cap", () => {
+  it(`falls back to one ticket per item above ${MAX_UNIT_SLIPS} units, and says so on every slip`, () => {
+    const big = item({ quantity: MAX_UNIT_SLIPS + 1 });
+    const t = buildKitchenTickets(order([big, MILK_TEA]), "PER_UNIT");
+    expect(t).toHaveLength(2);
+    expect(t[0].mode).toBe("PER_LINE");
+    expect(t[0].lines[0].quantity).toBe(MAX_UNIT_SLIPS + 1);
+    expect(t.every((x) => x.fallbackNote?.includes(`${MAX_UNIT_SLIPS + 3} units`))).toBe(true);
+  });
+
+  it(`still splits per unit at exactly ${MAX_UNIT_SLIPS} units`, () => {
+    const t = buildKitchenTickets(order([item({ quantity: MAX_UNIT_SLIPS })]), "PER_UNIT");
+    expect(t).toHaveLength(MAX_UNIT_SLIPS);
+    expect(t[0].fallbackNote).toBeNull();
   });
 });

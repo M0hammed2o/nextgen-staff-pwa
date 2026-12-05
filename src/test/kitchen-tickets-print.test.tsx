@@ -4,7 +4,7 @@ import type { Order } from "@/types";
 import { KitchenTicketsDocument, useKitchenTicketPrinter, KITCHEN_PRINT_ROOT_ID } from "@/components/KitchenTickets";
 import { buildKitchenTickets } from "@/lib/kitchenTickets";
 import { getKitchenPrintRecord, recordKitchenPrint } from "@/lib/kitchenPrintLog";
-import { enqueuePrint, __resetPrintQueueForTests } from "@/lib/printQueue";
+import { enqueuePrint, __resetPrintQueueForTests, PrintJobTimeoutError } from "@/lib/printQueue";
 import { __resetSafeStorageForTests } from "@/lib/safe-storage";
 
 /**
@@ -209,5 +209,62 @@ describe("print queue", () => {
     await expect(failing).rejects.toThrow("x");
     await kitchen;
     expect(order).toEqual(["receipt", "broken", "kitchen"]);
+  });
+});
+
+
+// Regressions from the independent review (2026-12-05).
+describe("print queue — a stuck job cannot freeze printing", () => {
+  it("times out a job that never settles, tells it it was cancelled, and runs the next job", async () => {
+    let cancelledSeen: (() => boolean) | null = null;
+    const stuck = enqueuePrint((ctx) => {
+      cancelledSeen = ctx.cancelled;
+      return new Promise<void>(() => {}); // a receipt download whose body never arrives
+    }, 50);
+    const ran: string[] = [];
+    const next = enqueuePrint(() => {
+      ran.push("kitchen");
+    }, 50);
+    await expect(stuck).rejects.toBeInstanceOf(PrintJobTimeoutError);
+    await next;
+    expect(ran).toEqual(["kitchen"]);
+    expect(cancelledSeen!()).toBe(true);
+  });
+});
+
+describe("useKitchenTicketPrinter — result and failures", () => {
+  function ResultHarness({ order, onResult }: { order: Order; onResult: (ok: boolean) => void }) {
+    const p = useKitchenTicketPrinter({ businessId: "biz-1" });
+    return (
+      <div>
+        <button onClick={() => void p.printKitchenTickets(order, "manual").then(onResult)}>go</button>
+        {p.kitchenPrintFailed && <span>failed</span>}
+        {p.kitchenPrintElement}
+      </div>
+    );
+  }
+
+  it("resolves true after a print, false after a print error (so the button never says Reprint)", async () => {
+    const results: boolean[] = [];
+    render(<ResultHarness order={ORDER} onResult={(r) => results.push(r)} />);
+    fireEvent.click(screen.getByText("go"));
+    await flush();
+    window.print = vi.fn(() => {
+      throw new Error("no printer");
+    });
+    fireEvent.click(screen.getByText("go"));
+    await flush();
+    expect(results).toEqual([true, false]);
+  });
+
+  it("a malformed order reports a failure instead of failing silently", async () => {
+    const broken = { ...ORDER, id: "order-broken", items: {} } as unknown as Order;
+    const results: boolean[] = [];
+    render(<ResultHarness order={broken} onResult={(r) => results.push(r)} />);
+    fireEvent.click(screen.getByText("go"));
+    await flush();
+    expect(results).toEqual([false]);
+    expect(screen.getByText("failed")).toBeInTheDocument();
+    expect(printCalls).toBe(0);
   });
 });

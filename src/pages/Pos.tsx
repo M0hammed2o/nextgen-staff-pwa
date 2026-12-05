@@ -437,9 +437,13 @@ export default function Pos() {
   // Runs through the shared print queue so the receipt is printed and
   // unmounted before any kitchen slips for the same sale are mounted.
   function printReceiptForOrder(orderId: string, auto = false) {
-    return enqueuePrint(async () => {
+    return enqueuePrint(async (ctx) => {
       try {
         const doc = await fetchReceiptDocument(orderId);
+        // The queue gave up on this job (stalled download): never print late
+        // on top of whatever is printing now. The timeout itself is reported
+        // by the .catch below.
+        if (ctx.cancelled()) return;
         setReceiptDocument(doc);
         setPrintFailed(false);
         // ESC/POS profile -> raw bytes through the print bridge (exact width,
@@ -469,7 +473,7 @@ export default function Pos() {
       } catch {
         setPrintFailed(true);
       }
-    });
+    }).catch(() => setPrintFailed(true));
   }
 
   // Shared by both a normal checkout success and the recovery flow (a

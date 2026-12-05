@@ -12,6 +12,7 @@ import StatusActions from "@/components/StatusActions";
 import DeliveryFeePanel from "@/components/DeliveryFeePanel";
 import { useKitchenTicketPrinter } from "@/components/KitchenTickets";
 import { getKitchenPrintRecord } from "@/lib/kitchenPrintLog";
+import { enqueuePrint } from "@/lib/printQueue";
 import CustomerReceipt, { printCustomerReceipt } from "@/components/CustomerReceipt";
 import ReceiptSendDialog from "@/components/pos/ReceiptSendDialog";
 import { useAuth } from "@/lib/auth";
@@ -71,7 +72,10 @@ export default function OrderDetail() {
 
   const handlePrint = () => {
     if (!order) return;
-    void printKitchenTickets(order, "manual").then(() => setKitchenPrintCount((n) => n + 1));
+    // Only a print that actually opened the dialog turns the button into "Reprint".
+    void printKitchenTickets(order, "manual").then((printed) => {
+      if (printed) setKitchenPrintCount((n) => n + 1);
+    });
   };
 
   // A reprint must be recorded server-side (the audit event) BEFORE it is
@@ -92,18 +96,29 @@ export default function OrderDetail() {
     setReceiptLoading(true);
     try {
       const doc = action === "reprint" ? await reprintReceiptDocument(orderId) : await fetchReceiptDocument(orderId);
-      setReceiptDocument(doc);
-      // ESC/POS profile -> print bridge; otherwise the browser flow below.
+      // ESC/POS profile -> print bridge; otherwise the browser flow below,
+      // through the shared print queue so a kitchen-slip print on this screen
+      // can never be mounted at the same time (that prints a blank page).
       const bridged = await printReceiptViaBridge(doc, `receipt:${orderId}:${action}:${Date.now()}`);
       if (bridged.handled) {
         if (!bridged.ok) setReceiptError(bridged.message ?? "The receipt did not print");
         return;
       }
-      setShowReceipt(true);
-      setTimeout(() => {
-        printCustomerReceipt();
-        setShowReceipt(false);
-      }, 100);
+      await enqueuePrint(
+        () =>
+          new Promise<void>((resolve) => {
+            setReceiptDocument(doc);
+            setShowReceipt(true);
+            setTimeout(() => {
+              try {
+                printCustomerReceipt();
+              } finally {
+                setShowReceipt(false);
+                resolve();
+              }
+            }, 100);
+          }),
+      );
     } catch (err) {
       const fallback =
         action === "reprint"
