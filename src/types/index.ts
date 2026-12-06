@@ -62,6 +62,11 @@ export interface OrderItemAddOn {
 
 export interface OrderItem {
   id: string;
+  // The catalogue product this line was sold as (OrderItemResponse.menu_item_id);
+  // null on an ad hoc line. Used to resolve the line's kitchen ticket mode
+  // (lib/kitchenTickets.ts); offline sale orders carry it too. Optional: an older
+  // backend or a hand-built order may omit it (the line then uses the business mode).
+  menu_item_id?: string | null;
   name_snapshot: string;
   unit_price_cents: number;
   quantity: number;
@@ -200,6 +205,8 @@ export interface MenuCategoryEntry {
   description: string | null;
   sort_order: number;
   is_active: boolean;
+  /** Kitchen ticket override (migration 0097); null/absent = none, use the business mode. */
+  kitchen_ticket_mode?: "CONSOLIDATED" | "PER_LINE" | "PER_UNIT" | null;
 }
 
 export interface MenuOptionChoice {
@@ -256,6 +263,11 @@ export interface MenuItemEntry {
   sort_order: number;
   image_url: string | null;
   requires_preparation: boolean;
+  /**
+   * Kitchen ticket override (migration 0097); null/absent = none, use the
+   * category's, then the business's mode (lib/kitchenTickets.ts).
+   */
+  kitchen_ticket_mode?: "CONSOLIDATED" | "PER_LINE" | "PER_UNIT" | null;
 }
 
 // ═══════════════════════════════════════════════════════════════

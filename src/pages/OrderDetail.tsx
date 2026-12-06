@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
 import type { ApiFetchError } from "@/lib/api";
-import type { Order } from "@/types";
+import type { MenuCategoryEntry, MenuItemEntry, Order } from "@/types";
 import type { ReceiptDocument } from "@/types/receipt";
 import { fetchReceiptDocument, reprintReceiptDocument } from "@/lib/receipts";
 import { formatCurrency, formatDateTime, getStatusColor, cn } from "@/lib/utils";
@@ -11,6 +11,7 @@ import { printReceiptViaBridge } from "@/lib/pos-printing/runtime";
 import StatusActions from "@/components/StatusActions";
 import DeliveryFeePanel from "@/components/DeliveryFeePanel";
 import { useKitchenTicketPrinter } from "@/components/KitchenTickets";
+import { buildKitchenTicketRules, isKitchenTicketMode } from "@/lib/kitchenTickets";
 import { getKitchenPrintRecord } from "@/lib/kitchenPrintLog";
 import { enqueuePrint } from "@/lib/printQueue";
 import CustomerReceipt, { printCustomerReceipt } from "@/components/CustomerReceipt";
@@ -57,6 +58,33 @@ export default function OrderDetail() {
     queryClient.invalidateQueries({ queryKey: ["live-orders"] });
   };
 
+  // Per-item / per-category kitchen ticket overrides (lib/kitchenTickets.ts).
+  // Fetched only for a kitchen business that has chosen a mode: without one the
+  // overrides are ignored and this screen prints one combined slip, as before.
+  // include_inactive so a product switched off since the sale still resolves
+  // the same way; a product deleted since falls back to the business mode.
+  const kitchenRulesWanted = industry.capabilities.kitchen && isKitchenTicketMode(posSettings?.kitchen_ticket_mode);
+  const kitchenMenuItems = useQuery<MenuItemEntry[]>({
+    queryKey: ["kitchen-rules-items"],
+    queryFn: () => apiClient.get<MenuItemEntry[]>("/v1/business/menu/items?include_inactive=true"),
+    enabled: kitchenRulesWanted,
+    staleTime: 60 * 1000,
+  });
+  const kitchenMenuCategories = useQuery<MenuCategoryEntry[]>({
+    queryKey: ["kitchen-rules-categories"],
+    queryFn: () => apiClient.get<MenuCategoryEntry[]>("/v1/business/menu/categories"),
+    enabled: kitchenRulesWanted,
+    staleTime: 60 * 1000,
+  });
+  const kitchenRules = useMemo(
+    () => buildKitchenTicketRules(kitchenMenuItems.data, kitchenMenuCategories.data),
+    [kitchenMenuItems.data, kitchenMenuCategories.data],
+  );
+  // Never print before the overrides are known: slips without them would split
+  // differently from the original print.
+  const kitchenRulesLoading = kitchenRulesWanted && (kitchenMenuItems.isPending || kitchenMenuCategories.isPending);
+  const kitchenRulesFailed = kitchenRulesWanted && (kitchenMenuItems.isError || kitchenMenuCategories.isError);
+
   // Kitchen slips in the business's kitchen_ticket_mode. A manual print is
   // always allowed; if this device printed the order before, every slip says
   // "REPRINT #n" so the kitchen never mistakes it for a new order.
@@ -65,13 +93,14 @@ export default function OrderDetail() {
     businessName: user?.business_name ?? undefined,
     paperWidthMm: posSettings?.receipt_paper_width_mm,
     mode: posSettings?.kitchen_ticket_mode,
+    rules: kitchenRulesFailed ? null : kitchenRules,
   });
   const [kitchenPrintCount, setKitchenPrintCount] = useState(0);
   const alreadyPrinted =
     kitchenPrintCount > 0 || (!!user?.business_id && !!orderId && getKitchenPrintRecord(user.business_id, orderId) !== null);
 
   const handlePrint = () => {
-    if (!order) return;
+    if (!order || kitchenRulesLoading) return;
     // Only a print that actually opened the dialog turns the button into "Reprint".
     void printKitchenTickets(order, "manual").then((printed) => {
       if (printed) setKitchenPrintCount((n) => n + 1);
@@ -189,7 +218,8 @@ export default function OrderDetail() {
         {/* Print Slip Button */}
         <button
           onClick={handlePrint}
-          className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-card p-3 text-sm font-medium text-foreground transition-colors hover:bg-secondary active:scale-[0.98]"
+          disabled={kitchenRulesLoading}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-card p-3 text-sm font-medium text-foreground transition-colors hover:bg-secondary active:scale-[0.98] disabled:opacity-50"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <polyline points="6 9 6 2 18 2 18 9" />
@@ -201,6 +231,11 @@ export default function OrderDetail() {
         {kitchenPrintFailed && (
           <p role="alert" className="text-center text-xs text-destructive">
             Kitchen tickets did not print. Check the printer, then try again.
+          </p>
+        )}
+        {kitchenRulesFailed && (
+          <p data-testid="kitchen-rules-unavailable" className="text-center text-xs text-muted-foreground">
+            The menu could not be loaded, so per-product kitchen ticket settings are not applied to this print.
           </p>
         )}
 

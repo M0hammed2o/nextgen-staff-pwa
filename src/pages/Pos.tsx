@@ -28,7 +28,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
 import { useKitchenTicketPrinter } from "@/components/KitchenTickets";
-import { shouldAutoPrintKitchenTickets } from "@/lib/kitchenTickets";
+import { buildKitchenTicketRules, shouldAutoPrintKitchenTickets } from "@/lib/kitchenTickets";
 import { enqueuePrint } from "@/lib/printQueue";
 import { useBrand } from "@/lib/brand-provider";
 import { RestaurantMark } from "@/components/RestaurantIdentity";
@@ -165,12 +165,15 @@ export default function Pos() {
   });
 
   // Kitchen slips after a sale (posSettings.print_kitchen_receipt), split per
-  // posSettings.kitchen_ticket_mode. Same print queue as the receipt.
+  // posSettings.kitchen_ticket_mode, refined by the menu's per-item/per-category
+  // overrides (same menu lists, so also offline). Same print queue as the receipt.
+  const kitchenTicketRules = useMemo(() => buildKitchenTicketRules(items, categories), [items, categories]);
   const { printKitchenTickets, retryKitchenPrint, kitchenPrintFailed, kitchenPrintElement } = useKitchenTicketPrinter({
     businessId: user?.business_id,
     businessName: brandName,
     paperWidthMm: posSettings?.receipt_paper_width_mm,
     mode: posSettings?.kitchen_ticket_mode,
+    rules: kitchenTicketRules,
   });
 
   // Entitlement only. A `true` here means the module is switched on for this

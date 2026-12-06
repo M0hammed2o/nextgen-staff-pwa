@@ -22,6 +22,34 @@ import { formatKg } from "@/lib/weighing";
  *
  * Only what was actually selected is printed: a product with no sugar level
  * simply has no "Sugar level" row — nothing is invented or defaulted here.
+ *
+ * Per-product / per-category overrides (migration 0097_kitchen_ticket_rules):
+ * a menu item and a menu category can each carry their own kitchen_ticket_mode
+ * (null = no override). Each order line's EFFECTIVE mode is resolved
+ *
+ *     item override -> category override -> business mode
+ *
+ * (resolveKitchenTicketMode). A line whose product is not in the menu the till
+ * loaded falls back to the business mode. One order can then mix modes, and is
+ * split as follows (one code path, buildKitchenTickets):
+ *
+ *   - every CONSOLIDATED line goes on ONE combined ticket, each line listed
+ *     separately with its own options and quantity (never merged);
+ *   - PER_LINE lines: one ticket per distinct product + modifier combination,
+ *     identical lines merged first;
+ *   - PER_UNIT lines: one ticket per physical unit (weighed piece = one
+ *     ticket). If the PER_UNIT lines add up to more than MAX_UNIT_SLIPS units,
+ *     those lines fall back to PER_LINE and their tickets say so;
+ *   - tickets keep the order the lines were rung up in (the combined ticket sits
+ *     where its first line is) and are numbered "n of N" across the whole order.
+ *
+ * With no override anywhere (every existing tenant: all overrides NULL) every
+ * line resolves to the business mode and the result is exactly what this
+ * function produced before overrides existed. Overrides never decide WHETHER
+ * slips print automatically (shouldAutoPrintKitchenTickets, business settings
+ * only), and they are ignored while the business has not chosen a mode
+ * (kitchenTicketRulesFor), so a tenant that never opted in prints one combined
+ * slip from the order screen, as before.
  */
 
 export type KitchenTicketMode = "CONSOLIDATED" | "PER_LINE" | "PER_UNIT";
@@ -41,6 +69,75 @@ export function normaliseKitchenTicketMode(value: unknown): KitchenTicketMode {
  */
 export function shouldAutoPrintKitchenTickets(settings: { print_kitchen_receipt?: unknown; kitchen_ticket_mode?: unknown } | null | undefined): boolean {
   return settings?.print_kitchen_receipt === true && KITCHEN_TICKET_MODES.includes(settings.kitchen_ticket_mode as KitchenTicketMode);
+}
+
+/** True only for exactly one of the three modes (null/absent/unknown = not chosen). */
+export function isKitchenTicketMode(value: unknown): value is KitchenTicketMode {
+  return KITCHEN_TICKET_MODES.includes(value as KitchenTicketMode);
+}
+
+/**
+ * Overrides the till read from GET /v1/business/menu/items and /categories (or
+ * from its offline copy of those lists). Build it with buildKitchenTicketRules.
+ */
+export interface KitchenTicketRules {
+  /** Menu item id -> its own override (null = none) and its category. */
+  items: ReadonlyMap<string, { categoryId: string | null; mode: KitchenTicketMode | null }>;
+  /** Category id -> its override (null = none). */
+  categories: ReadonlyMap<string, KitchenTicketMode | null>;
+}
+
+type MenuItemRuleSource = { id: string; category_id?: string | null; kitchen_ticket_mode?: unknown };
+type CategoryRuleSource = { id: string; kitchen_ticket_mode?: unknown };
+
+/**
+ * Index the menu's overrides. Anything that is not exactly one of the three
+ * modes (null, absent on an older backend or an old offline copy, an unknown
+ * value) counts as "no override".
+ */
+export function buildKitchenTicketRules(
+  items: readonly MenuItemRuleSource[] | null | undefined,
+  categories: readonly CategoryRuleSource[] | null | undefined,
+): KitchenTicketRules {
+  return {
+    items: new Map(
+      (items ?? []).map((i) => [
+        i.id,
+        { categoryId: i.category_id ?? null, mode: isKitchenTicketMode(i.kitchen_ticket_mode) ? i.kitchen_ticket_mode : null },
+      ]),
+    ),
+    categories: new Map(
+      (categories ?? []).map((c) => [c.id, isKitchenTicketMode(c.kitchen_ticket_mode) ? c.kitchen_ticket_mode : null]),
+    ),
+  };
+}
+
+/**
+ * The rules to apply for this business's settings: none while the business has
+ * not chosen a mode (null/absent/unknown). The order screen's manual print then
+ * stays the legacy single combined slip, whatever the menu says; overrides take
+ * effect once a business-wide mode is chosen (as the manager screen explains).
+ */
+export function kitchenTicketRulesFor(
+  businessMode: unknown,
+  rules: KitchenTicketRules | null | undefined,
+): KitchenTicketRules | null {
+  return isKitchenTicketMode(businessMode) && rules ? rules : null;
+}
+
+/** Effective mode of one order line: item override -> category override -> business mode. */
+export function resolveKitchenTicketMode(
+  menuItemId: string | null | undefined,
+  businessMode: KitchenTicketMode,
+  rules: KitchenTicketRules | null | undefined,
+): KitchenTicketMode {
+  if (!rules || !menuItemId) return businessMode;
+  const entry = rules.items.get(menuItemId);
+  // Not in the menu the till loaded (deleted, inactive, an older offline copy): business default.
+  if (!entry) return businessMode;
+  if (entry.mode) return entry.mode;
+  const categoryMode = entry.categoryId ? rules.categories.get(entry.categoryId) : null;
+  return categoryMode ?? businessMode;
 }
 
 export interface KitchenTicketModifier {
@@ -65,9 +162,12 @@ export interface KitchenTicket {
   orderId: string;
   orderNumber: string;
   createdAt: string;
-  /** The mode actually used (PER_UNIT falls back to PER_LINE above MAX_UNIT_SLIPS). */
+  /**
+   * The mode this slip was made with (PER_UNIT falls back to PER_LINE above
+   * MAX_UNIT_SLIPS). In a mixed order each slip carries its own lines' mode.
+   */
   mode: KitchenTicketMode;
-  /** Printed on every slip when the requested mode was not used, else null. */
+  /** Printed on every slip whose lines fell back from PER_UNIT, else null. */
   fallbackNote: string | null;
   /** 1-based position of this slip in the order's set of slips. */
   index: number;
@@ -77,7 +177,12 @@ export interface KitchenTicket {
   orderMode: string | null;
   tableNumber: string | null;
   customerName: string | null;
-  /** Only on CONSOLIDATED, which keeps every field the old single slip printed. */
+  /**
+   * Phone and address only on the combined (CONSOLIDATED) slip, which keeps every
+   * field the old single slip printed. The total only when that slip is the
+   * order's only slip: in a mixed order it lists part of the order, and a
+   * whole-order total next to part of the items would mislead.
+   */
   phoneNumber: string | null;
   deliveryAddress: string | null;
   paid: boolean;
@@ -127,65 +232,78 @@ export function lineSignature(line: KitchenTicketLine): string {
  */
 export const MAX_UNIT_SLIPS = 50;
 
-function mergeIdentical(lines: KitchenTicketLine[]): KitchenTicketLine[] {
-  const merged = new Map<string, KitchenTicketLine>();
-  lines.forEach((line, i) => {
-    // Two weighed lines are two different pieces of meat, never "2 x".
-    const key = line.weightGrams ? `weighed:${i}` : lineSignature(line);
-    const existing = merged.get(key);
-    if (existing) existing.quantity += line.quantity;
-    else merged.set(key, { ...line });
-  });
-  return [...merged.values()];
+interface TicketGroup {
+  mode: KitchenTicketMode;
+  lines: KitchenTicketLine[];
+  /** PER_UNIT lines printed PER_LINE because of the MAX_UNIT_SLIPS cap. */
+  fellBack: boolean;
 }
 
-export function buildKitchenTickets(order: Order, mode: KitchenTicketMode): KitchenTicket[] {
-  const lines = (order.items ?? []).filter((i) => i.quantity > 0).map(lineFromItem);
+/**
+ * Kitchen slips for one order. `mode` is the business mode; `rules` (optional)
+ * are the menu's per-item / per-category overrides, already filtered by
+ * kitchenTicketRulesFor. Without rules every line uses `mode`, exactly as before
+ * overrides existed.
+ */
+export function buildKitchenTickets(order: Order, mode: KitchenTicketMode, rules?: KitchenTicketRules | null): KitchenTicket[] {
+  const lines = (order.items ?? [])
+    .filter((i) => i.quantity > 0)
+    .map((i) => ({ line: lineFromItem(i), mode: resolveKitchenTicketMode(i.menu_item_id, mode, rules) }));
 
-  let effective = mode;
-  let fallbackNote: string | null = null;
-  if (mode === "PER_UNIT") {
-    const units = lines.reduce((n, l) => n + (l.weightGrams ? 1 : l.quantity), 0);
-    if (units > MAX_UNIT_SLIPS) {
-      effective = "PER_LINE";
-      fallbackNote = `Large order (${units} units): one ticket per item`;
-    }
-  }
+  // The cap counts only the units that would print one slip each.
+  const units = lines.reduce((n, l) => (l.mode === "PER_UNIT" ? n + (l.line.weightGrams ? 1 : l.line.quantity) : n), 0);
+  const capped = units > MAX_UNIT_SLIPS;
+  const fallbackNote = capped ? `Large order (${units} units): one ticket per item` : null;
 
-  let groups: KitchenTicketLine[][];
-  if (effective === "PER_LINE") {
-    groups = mergeIdentical(lines).map((l) => [l]);
-  } else if (effective === "PER_UNIT") {
-    groups = [];
-    for (const line of lines) {
-      if (line.weightGrams) {
-        groups.push([line]); // one weighed piece = one slip, weight kept
-        continue;
+  const groups: TicketGroup[] = [];
+  let combined: TicketGroup | null = null;
+  const merged = new Map<string, TicketGroup>();
+  lines.forEach(({ line, mode: lineMode }, i) => {
+    if (lineMode === "CONSOLIDATED") {
+      // ONE combined slip for every consolidated line, each listed separately.
+      if (!combined) {
+        combined = { mode: "CONSOLIDATED", lines: [], fellBack: false };
+        groups.push(combined);
       }
-      for (let u = 0; u < line.quantity; u += 1) groups.push([{ ...line, quantity: 1 }]);
+      combined.lines.push(line);
+    } else if (lineMode === "PER_LINE" || capped) {
+      const fellBack = lineMode === "PER_UNIT";
+      // Identical lines merge into one slip; two weighed lines are two different pieces, never "2 x".
+      const key = line.weightGrams ? `weighed:${i}` : `${fellBack ? "capped" : "line"}:${lineSignature(line)}`;
+      const existing = merged.get(key);
+      if (existing) existing.lines[0].quantity += line.quantity;
+      else {
+        const group: TicketGroup = { mode: "PER_LINE", lines: [{ ...line }], fellBack };
+        merged.set(key, group);
+        groups.push(group);
+      }
+    } else if (line.weightGrams) {
+      groups.push({ mode: "PER_UNIT", lines: [line], fellBack: false }); // one weighed piece = one slip, weight kept
+    } else {
+      for (let u = 0; u < line.quantity; u += 1) groups.push({ mode: "PER_UNIT", lines: [{ ...line, quantity: 1 }], fellBack: false });
     }
-  } else {
-    groups = [lines];
-  }
-  if (groups.length === 0) groups = [[]];
+  });
+  if (groups.length === 0) groups.push({ mode, lines: [], fellBack: false });
 
-  const consolidated = effective === "CONSOLIDATED";
-  return groups.map((g, i) => ({
-    orderId: order.id,
-    orderNumber: order.order_number,
-    createdAt: order.created_at,
-    mode: effective,
-    fallbackNote,
-    index: i + 1,
-    count: groups.length,
-    lines: g,
-    orderNote: order.special_instructions?.trim() || null,
-    orderMode: order.order_mode || null,
-    tableNumber: order.table_number,
-    customerName: order.customer_name,
-    phoneNumber: consolidated ? order.phone_number : null,
-    deliveryAddress: consolidated ? order.delivery_address : null,
-    paid: order.payment_status === "PAID",
-    totalCents: consolidated ? order.total_cents : null,
-  }));
+  return groups.map((g, i) => {
+    const consolidated = g.mode === "CONSOLIDATED";
+    return {
+      orderId: order.id,
+      orderNumber: order.order_number,
+      createdAt: order.created_at,
+      mode: g.mode,
+      fallbackNote: g.fellBack ? fallbackNote : null,
+      index: i + 1,
+      count: groups.length,
+      lines: g.lines,
+      orderNote: order.special_instructions?.trim() || null,
+      orderMode: order.order_mode || null,
+      tableNumber: order.table_number,
+      customerName: order.customer_name,
+      phoneNumber: consolidated ? order.phone_number : null,
+      deliveryAddress: consolidated ? order.delivery_address : null,
+      paid: order.payment_status === "PAID",
+      totalCents: consolidated && groups.length === 1 ? order.total_cents : null,
+    };
+  });
 }

@@ -2,13 +2,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Order } from "@/types";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
-import { buildKitchenTickets, normaliseKitchenTicketMode, type KitchenTicket } from "@/lib/kitchenTickets";
+import {
+  buildKitchenTickets,
+  kitchenTicketRulesFor,
+  normaliseKitchenTicketMode,
+  type KitchenTicket,
+  type KitchenTicketRules,
+} from "@/lib/kitchenTickets";
 import { getKitchenPrintRecord, recordKitchenPrint } from "@/lib/kitchenPrintLog";
 import { enqueuePrint } from "@/lib/printQueue";
 
 /**
- * Kitchen slips for one order, in the business's chosen kitchen_ticket_mode
- * (see lib/kitchenTickets.ts). Replaces the old single KitchenSlip.
+ * Kitchen slips for one order, in the business's chosen kitchen_ticket_mode,
+ * refined per product / category by the menu's overrides (see
+ * lib/kitchenTickets.ts). Replaces the old single KitchenSlip.
  *
  * Printing: rendered into a portal directly under <body> and printed with
  * window.print(). While printing, every other child of <body> is display:none
@@ -133,6 +140,11 @@ interface PrinterOptions {
   paperWidthMm?: number;
   /** posSettings.kitchen_ticket_mode — anything unknown/absent means CONSOLIDATED. */
   mode?: unknown;
+  /**
+   * Per-item / per-category overrides from the menu the till loaded
+   * (buildKitchenTicketRules). Applied only while `mode` is a chosen mode.
+   */
+  rules?: KitchenTicketRules | null;
 }
 
 interface Job {
@@ -150,7 +162,7 @@ interface Job {
  *
  * Render `kitchenPrintElement` anywhere in the page (it portals to <body>).
  */
-export function useKitchenTicketPrinter({ businessId, businessName, paperWidthMm, mode }: PrinterOptions) {
+export function useKitchenTicketPrinter({ businessId, businessName, paperWidthMm, mode, rules }: PrinterOptions) {
   const [job, setJob] = useState<Job | null>(null);
   const [failedOrder, setFailedOrder] = useState<Order | null>(null);
   const autoRequested = useRef(new Set<string>());
@@ -179,7 +191,7 @@ export function useKitchenTicketPrinter({ businessId, businessName, paperWidthMm
           autoRequested.current.add(order.id);
         }
         try {
-          const tickets = buildKitchenTickets(order, normaliseKitchenTicketMode(mode));
+          const tickets = buildKitchenTickets(order, normaliseKitchenTicketMode(mode), kitchenTicketRulesFor(mode, rules));
           setJob({ tickets, reprintNumber: prior ? prior.prints : 0 });
           // One frame for the portal to mount before window.print().
           await new Promise<void>((resolve) => setTimeout(resolve, 100));
@@ -214,7 +226,7 @@ export function useKitchenTicketPrinter({ businessId, businessName, paperWidthMm
         },
       );
     },
-    [businessId, mode],
+    [businessId, mode, rules],
   );
 
   const retryKitchenPrint = useCallback(() => {
