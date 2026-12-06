@@ -268,3 +268,96 @@ describe("useKitchenTicketPrinter — result and failures", () => {
     expect(printCalls).toBe(0);
   });
 });
+
+describe("useKitchenTicketPrinter — job outlives the page that queued it (review fix)", () => {
+  it("does not print or record the order when the page unmounts while the job waits in the queue", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const blocker = enqueuePrint(() => gate);
+    const results: boolean[] = [];
+    function H() {
+      const p = useKitchenTicketPrinter({ businessId: "biz-1", mode: "PER_UNIT" });
+      return (
+        <div>
+          <button onClick={() => void p.printKitchenTickets(ORDER, "auto").then((ok) => results.push(ok))}>go</button>
+          {p.kitchenPrintElement}
+        </div>
+      );
+    }
+    const { unmount } = render(<H />);
+    fireEvent.click(screen.getByText("go"));
+    unmount();
+    release();
+    await blocker;
+    await flush();
+    expect(printCalls).toBe(0);
+    expect(getKitchenPrintRecord("biz-1", "order-7")).toBeNull();
+    expect(results).toEqual([false]);
+  });
+
+  it("a page that never mounts the slips element does not print or record either (no slips in the DOM)", async () => {
+    function H() {
+      const p = useKitchenTicketPrinter({ businessId: "biz-1", mode: "PER_UNIT" });
+      return <button onClick={() => void p.printKitchenTickets(ORDER, "manual")}>go</button>;
+    }
+    render(<H />);
+    fireEvent.click(screen.getByText("go"));
+    await flush();
+    expect(printCalls).toBe(0);
+    expect(getKitchenPrintRecord("biz-1", "order-7")).toBeNull();
+  });
+
+  it("after the lost job, the next automatic print is the original, not REPRINT #1", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const blocker = enqueuePrint(() => gate);
+    function H({ n }: { n: number }) {
+      const p = useKitchenTicketPrinter({ businessId: "biz-1", mode: "CONSOLIDATED" });
+      return (
+        <div>
+          <button onClick={() => void p.printKitchenTickets(ORDER, "auto")}>{`go${n}`}</button>
+          {p.kitchenPrintElement}
+        </div>
+      );
+    }
+    const first = render(<H n={1} />);
+    fireEvent.click(screen.getByText("go1"));
+    first.unmount();
+    release();
+    await blocker;
+    await flush();
+    const seen: string[] = [];
+    window.print = vi.fn(() => seen.push(document.querySelector('[data-testid="kitchen-ticket"]')?.textContent ?? ""));
+    render(<H n={2} />);
+    fireEvent.click(screen.getByText("go2"));
+    await flush();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toContain("REPRINT");
+  });
+});
+
+describe("kitchen slip add-on quantities on merged lines", () => {
+  const withBoba = (qty: number, addQty: number, weight: number | null = null) =>
+    ({
+      ...ORDER,
+      items: [{ ...((ORDER.items as unknown as Record<string, unknown>[])[0]), quantity: qty, weight_grams: weight, add_ons_snapshot: [{ name: "Boba", price_cents: 250, quantity: addQty }] }],
+    }) as unknown as Order;
+
+  it("PER_LINE 2 x with Boba x2 reads 'x2 each'", () => {
+    render(<KitchenTicketsDocument tickets={buildKitchenTickets(withBoba(2, 2), "PER_LINE")} />);
+    expect(screen.getByTestId("kitchen-ticket").textContent).toContain("+ Boba x2 each");
+  });
+  it("a single unit or a single add-on keeps the plain wording", () => {
+    const { unmount } = render(<KitchenTicketsDocument tickets={buildKitchenTickets(withBoba(1, 2), "PER_LINE")} />);
+    expect(screen.getByTestId("kitchen-ticket").textContent).toContain("+ Boba x2");
+    expect(screen.getByTestId("kitchen-ticket").textContent).not.toContain("each");
+    unmount();
+    render(<KitchenTicketsDocument tickets={buildKitchenTickets(withBoba(2, 1), "PER_LINE")} />);
+    expect(screen.getByTestId("kitchen-ticket").textContent).toContain("+ Boba");
+    expect(screen.getByTestId("kitchen-ticket").textContent).not.toContain("each");
+  });
+  it("weighed lines are unchanged", () => {
+    render(<KitchenTicketsDocument tickets={buildKitchenTickets(withBoba(2, 2, 450), "PER_LINE")} />);
+    expect(screen.getAllByTestId("kitchen-ticket")[0].textContent).not.toContain("each");
+  });
+});

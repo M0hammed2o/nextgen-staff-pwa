@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Order } from "@/types";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
@@ -94,6 +94,7 @@ export function KitchenTicketsDocument({ tickets, paperWidthMm = 80, businessNam
                 <div key={a.name} className="kt-sub">
                   + {a.name}
                   {a.quantity > 1 ? ` x${a.quantity}` : ""}
+                  {a.quantity > 1 && line.quantity > 1 && !line.weightGrams ? " each" : ""}
                 </div>
               ))}
               {line.removed.map((r) => (
@@ -153,12 +154,25 @@ export function useKitchenTicketPrinter({ businessId, businessName, paperWidthMm
   const [job, setJob] = useState<Job | null>(null);
   const [failedOrder, setFailedOrder] = useState<Order | null>(null);
   const autoRequested = useRef(new Set<string>());
+  // False once the component that owns this hook has unmounted: jobs still
+  // waiting in the print queue must not print (their slips would never be in the DOM).
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
 
   /** Resolves true only when the print dialog was opened without an error; never rejects. */
   const printKitchenTickets = useCallback(
     (order: Order, kind: "auto" | "manual" = "manual"): Promise<boolean> => {
       let printed = false;
       return enqueuePrint(async (ctx) => {
+        if (!aliveRef.current || ctx.cancelled()) {
+          setFailedOrder(order);
+          return;
+        }
         const prior = businessId ? getKitchenPrintRecord(businessId, order.id) : null;
         if (kind === "auto") {
           if (prior || autoRequested.current.has(order.id)) return;
@@ -169,7 +183,20 @@ export function useKitchenTicketPrinter({ businessId, businessName, paperWidthMm
           setJob({ tickets, reprintNumber: prior ? prior.prints : 0 });
           // One frame for the portal to mount before window.print().
           await new Promise<void>((resolve) => setTimeout(resolve, 100));
-          if (ctx.cancelled()) return;
+          // Verify, right before printing, that these slips are really on the
+          // page: otherwise window.print() would print whatever else is on
+          // screen and the order would wrongly be recorded as printed.
+          const root = typeof document !== "undefined" ? document.getElementById(KITCHEN_PRINT_ROOT_ID) : null;
+          if (
+            !aliveRef.current ||
+            ctx.cancelled() ||
+            !root ||
+            root.querySelectorAll('[data-testid="kitchen-ticket"]').length !== tickets.length
+          ) {
+            if (kind === "auto") autoRequested.current.delete(order.id);
+            setFailedOrder(order);
+            return;
+          }
           window.print();
           if (businessId) recordKitchenPrint(businessId, order.id);
           printed = true;

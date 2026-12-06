@@ -28,6 +28,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/hooks/use-toast";
 import { useKitchenTicketPrinter } from "@/components/KitchenTickets";
+import { shouldAutoPrintKitchenTickets } from "@/lib/kitchenTickets";
 import { enqueuePrint } from "@/lib/printQueue";
 import { useBrand } from "@/lib/brand-provider";
 import { RestaurantMark } from "@/components/RestaurantIdentity";
@@ -461,7 +462,8 @@ export default function Pos() {
         await new Promise<void>((resolve) =>
           setTimeout(() => {
             try {
-              printCustomerReceipt();
+              // The queue may have given up on this job during the wait: never print late.
+              if (!ctx.cancelled()) printCustomerReceipt();
             } catch {
               setPrintFailed(true);
             } finally {
@@ -509,7 +511,7 @@ export default function Pos() {
     // Kitchen slips: once per order on this device ("auto" is skipped if
     // already printed), queued after the receipt. Same rule as the receipt:
     // a printer problem never touches the saved sale.
-    if (posSettings?.print_kitchen_receipt === true) {
+    if (shouldAutoPrintKitchenTickets(posSettings)) {
       void printKitchenTickets(order, "auto");
     }
   }

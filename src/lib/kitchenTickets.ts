@@ -33,6 +33,16 @@ export function normaliseKitchenTicketMode(value: unknown): KitchenTicketMode {
   return KITCHEN_TICKET_MODES.includes(value as KitchenTicketMode) ? (value as KitchenTicketMode) : "CONSOLIDATED";
 }
 
+/**
+ * Automatic kitchen printing after a sale is strictly opt-in: the business must
+ * have the printing switch on AND must have chosen a mode. An absent mode (older
+ * backend) or null ("not chosen") means legacy behaviour: no automatic slips.
+ * The order screen's manual button is unaffected (it treats null as CONSOLIDATED).
+ */
+export function shouldAutoPrintKitchenTickets(settings: { print_kitchen_receipt?: unknown; kitchen_ticket_mode?: unknown } | null | undefined): boolean {
+  return settings?.print_kitchen_receipt === true && KITCHEN_TICKET_MODES.includes(settings.kitchen_ticket_mode as KitchenTicketMode);
+}
+
 export interface KitchenTicketModifier {
   /** The option group's own name, e.g. "Cup size", "Sugar level". */
   label: string;

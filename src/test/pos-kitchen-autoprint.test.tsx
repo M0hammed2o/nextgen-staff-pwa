@@ -167,12 +167,25 @@ describe("POS kitchen slips after a sale", () => {
     expect(prints[1].texts[0]).toContain("5 x Ai-Scream");
   });
 
-  it("an older backend without kitchen_ticket_mode gets the consolidated slip", async () => {
-    delete settings.kitchen_ticket_mode;
+  it("CONSOLIDATED mode chosen: one slip with the order total", async () => {
+    settings.kitchen_ticket_mode = "CONSOLIDATED";
     await ringUpAndPay();
     await waitFor(() => expect(prints).toHaveLength(2), { timeout: 3000 });
     expect(prints[1].kitchenSlips).toBe(1);
     expect(prints[1].texts[0]).toContain("Total:");
+  });
+
+  it.each([
+    ["an older backend without kitchen_ticket_mode", undefined],
+    ["a tenant that has not chosen a mode (null)", null],
+  ])("%s: printing on but no automatic kitchen slip (opt-in)", async (_label, mode) => {
+    if (mode === undefined) delete settings.kitchen_ticket_mode;
+    else settings.kitchen_ticket_mode = mode;
+    await ringUpAndPay();
+    await waitFor(() => expect(prints).toHaveLength(1), { timeout: 3000 });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(prints).toHaveLength(1);
+    expect(prints[0]).toMatchObject({ receipt: true, kitchenSlips: 0 });
   });
 
   it("with print_kitchen_receipt off, only the receipt prints (existing tenants unchanged)", async () => {
