@@ -252,7 +252,7 @@ export default function OrderDetail() {
           </div>
           <div className="flex items-center justify-between">
             <span className="text-sm text-muted-foreground">Source</span>
-            <span className="text-sm text-foreground">{order.source || "—"}</span>
+            <span className="text-sm text-foreground">{order.source === "WEB" ? "Online order (web)" : order.source || "—"}</span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-sm text-muted-foreground">Payment</span>

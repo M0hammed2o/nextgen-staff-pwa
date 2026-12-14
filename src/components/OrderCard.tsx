@@ -57,12 +57,30 @@ export default function OrderCard({ order }: OrderCardProps) {
           {itemPreview}
           {hasMore && ` +${(order.items?.length ?? 0) - 3} more`}
         </p>
-        {order.order_mode && (
-          <span className="ml-2 shrink-0 rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
-            {order.order_mode}
-          </span>
-        )}
+        <div className="ml-2 flex shrink-0 items-center gap-1.5">
+          {order.source === "WEB" && (
+            // Online storefront order: the customer pays at collection, so
+            // staff need to see both where it came from and that it is unpaid.
+            <span
+              data-testid="web-order-badge"
+              className="rounded-md bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-800"
+            >
+              ONLINE
+            </span>
+          )}
+          {order.order_mode && (
+            <span className="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
+              {order.order_mode}
+            </span>
+          )}
+        </div>
       </div>
+
+      {order.source === "WEB" && order.payment_status !== "PAID" && (
+        <p data-testid="web-order-payment" className="mt-2 text-xs font-semibold text-warning">
+          Not paid yet · pays at collection{order.payment_method ? ` (${order.payment_method === "CARD" ? "card" : "cash"})` : ""}
+        </p>
+      )}
 
       {order.special_instructions && (
         <div className="mt-2 rounded-md bg-warning/10 px-3 py-1.5">
