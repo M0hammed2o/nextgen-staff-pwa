@@ -1,6 +1,6 @@
 /**
  * Turns the till's existing print models into ESC/POS ticket lines:
- *  - KitchenTicket (lib/kitchenTickets.ts) — already carries the tenant's
+ *  - KitchenTicket (kitchen-ticket-types.ts; see its header) — already carries the tenant's
  *    ticket rules (e.g. Ai-CHA: consolidated cone ticket, one drink ticket per
  *    physical drink), so the escpos path prints exactly the slips the browser
  *    path prints, one ESC/POS document (and one cut, if any) per slip.
@@ -10,7 +10,7 @@
  *    receipt layout; see TODO in WORKLOG 2026-12-16 about converging the two.
  * Plus the sample documents used by the printer test screen.
  */
-import type { KitchenTicket } from "@/lib/kitchenTickets";
+import type { KitchenTicket } from "./kitchen-ticket-types";
 import type { ReceiptDocument } from "@/types/receipt";
 import type { TicketLine } from "./esc-pos";
 import type { CustomItemLineInput } from "./pos-hooks";

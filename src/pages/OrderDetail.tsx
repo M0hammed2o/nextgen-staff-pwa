@@ -7,6 +7,7 @@ import type { Order } from "@/types";
 import type { ReceiptDocument } from "@/types/receipt";
 import { fetchReceiptDocument, reprintReceiptDocument } from "@/lib/receipts";
 import { formatCurrency, formatDateTime, getStatusColor, cn } from "@/lib/utils";
+import { printReceiptViaBridge } from "@/lib/pos-printing/runtime";
 import StatusActions from "@/components/StatusActions";
 import DeliveryFeePanel from "@/components/DeliveryFeePanel";
 import KitchenSlip, { printKitchenSlip } from "@/components/KitchenSlip";
@@ -83,6 +84,12 @@ export default function OrderDetail() {
     try {
       const doc = action === "reprint" ? await reprintReceiptDocument(orderId) : await fetchReceiptDocument(orderId);
       setReceiptDocument(doc);
+      // ESC/POS profile -> print bridge; otherwise the browser flow below.
+      const bridged = await printReceiptViaBridge(doc, `receipt:${orderId}:${action}:${Date.now()}`);
+      if (bridged.handled) {
+        if (!bridged.ok) setReceiptError(bridged.message ?? "The receipt did not print");
+        return;
+      }
       setShowReceipt(true);
       setTimeout(() => {
         printCustomerReceipt();

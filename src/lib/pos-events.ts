@@ -1,31 +1,15 @@
 /**
- * Tiny typed event hook for the till.
+ * Tiny typed event hook for the till (single emitter shared with the printing
+ * module: see lib/pos-printing/pos-hooks.ts).
  *
  * `emitCashPaymentCompleted` is called by Pos.tsx after a successful checkout
- * that included any CASH payment. The printing/cash-drawer code (owned
- * separately) subscribes with `onCashPaymentCompleted`. Nothing here prints
+ * that included any CASH payment. The cash-drawer wiring
+ * (lib/pos-printing/runtime.ts) subscribes with `onCashPaymentCompleted`. Nothing here prints
  * or kicks a drawer. A throwing listener never affects the sale or the other
  * listeners.
  */
-/**
- * Same shape as the printing module's contract
- * (feat/pos-printing-drawer-pwa: src/lib/pos-printing/pos-hooks.ts), so the
- * two branches wire together without an adapter.
- */
-export interface CashPaymentCompletedEvent {
-  /** Drawer idempotency key. The API exposes no allocation id, so this is
-   * `${orderId}:cash` - one cash event per server-confirmed order. */
-  paymentId: string;
-  orderId: string;
-  method: string;
-  /** Cash portion of the sale (sale amount, not the amount tendered). */
-  amountCents: number;
-  locationId: string | null;
-  /** The till session (register) the server attached the sale to. */
-  registerId: string | null;
-  /** Always true: only emitted after the server returned the saved order. */
-  serverConfirmed: boolean;
-}
+import type { CashPaymentCompletedEvent } from "@/lib/pos-printing/pos-hooks";
+export type { CashPaymentCompletedEvent };
 
 /** Build the event from a server-confirmed order; null when no cash was taken. */
 export function cashEventFromOrder(
@@ -59,26 +43,9 @@ export function cashEventFromOrder(
   };
 }
 
-type Listener = (e: CashPaymentCompletedEvent) => void;
-
-const cashListeners = new Set<Listener>();
-
-export function onCashPaymentCompleted(cb: Listener): () => void {
-  cashListeners.add(cb);
-  return () => {
-    cashListeners.delete(cb);
-  };
-}
-
-export function emitCashPaymentCompleted(e: CashPaymentCompletedEvent): void {
-  for (const cb of Array.from(cashListeners)) {
-    try {
-      cb(e);
-    } catch (err) {
-      console.error("pos-events: cash payment listener failed", err);
-    }
-  }
-}
+// One emitter for the whole till: the printing module's pos-hooks owns the
+// listener set (the drawer controller subscribes there), so this re-exports it.
+export { emitCashPaymentCompleted, onCashPaymentCompleted } from "@/lib/pos-printing/pos-hooks";
 
 /** True when a checkout request paid any part of the sale in cash (single or split). */
 export function requestIncludesCash(body: {

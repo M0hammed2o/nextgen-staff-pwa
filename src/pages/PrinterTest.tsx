@@ -16,7 +16,6 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
 import CustomerReceipt from "@/components/CustomerReceipt";
-import { KitchenTicketsDocument } from "@/components/KitchenTickets";
 import { BUILTIN_PROFILES, loadProfile, saveProfile, type PrinterProfile, type ProfileScope } from "@/lib/pos-printing/profiles";
 import { encodeTicket, renderTicketText, type TicketLine } from "@/lib/pos-printing/esc-pos";
 import { kitchenTicketToLines, receiptToLines, sampleDrinkTickets, sampleLongKitchenTicket, sampleReceipt } from "@/lib/pos-printing/documents";
@@ -24,6 +23,7 @@ import { DEFAULT_BRIDGE_URL, loadBridgeConfig, PrintBridgeClient, saveBridgeConf
 import { DrawerController } from "@/lib/pos-printing/drawer";
 import { JobDedupe } from "@/lib/pos-printing/job-dedupe";
 import { getPrinterProfileSource } from "@/lib/pos-printing/pos-hooks";
+import { useLocations } from "@/lib/location";
 import { usePwaInstall } from "@/lib/pwa-install";
 
 type Sample = "receipt" | "kitchen" | "drinks";
@@ -31,7 +31,8 @@ type Sample = "receipt" | "kitchen" | "drinks";
 export default function PrinterTest() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const scope: ProfileScope = useMemo(() => ({ businessId: user?.business_id ?? "unknown", locationId: null, registerId: null }), [user?.business_id]);
+  const { activeLocationId } = useLocations();
+  const scope: ProfileScope = useMemo(() => ({ businessId: user?.business_id ?? "unknown", locationId: activeLocationId, registerId: null }), [user?.business_id, activeLocationId]);
   const [profile, setProfile] = useState<PrinterProfile>(() => getPrinterProfileSource()?.profileFor(scope) ?? loadProfile(scope));
   const [bridgeUrl, setBridgeUrl] = useState(() => loadBridgeConfig()?.url ?? DEFAULT_BRIDGE_URL);
   const [token, setToken] = useState("");
@@ -54,6 +55,10 @@ export default function PrinterTest() {
     const docs = linesFor(s);
     setPreview(docs.flatMap((d, i) => [...(i ? ["", "-------- next ticket --------", ""] : []), ...renderTicketText(d, profile.charsPerLine)]));
     if (profile.protocol === "browser-none") {
+      if (s !== "receipt") {
+        setStatus("Kitchen ticket browser printing is not on this build. Choose an ESC/POS profile to test kitchen tickets.");
+        return;
+      }
       setBrowserDoc(s);
       // Let React mount the print document, then open the print dialog.
       setTimeout(() => {
@@ -188,8 +193,6 @@ export default function PrinterTest() {
       </div>
 
       {browserDoc === "receipt" && <CustomerReceipt document={sampleReceipt(width, 30)} />}
-      {browserDoc === "kitchen" && createPortal(<KitchenTicketsDocument tickets={[sampleLongKitchenTicket(25)]} paperWidthMm={width} businessName="Printer test" />, document.body)}
-      {browserDoc === "drinks" && createPortal(<KitchenTicketsDocument tickets={sampleDrinkTickets(3)} paperWidthMm={width} businessName="Printer test" />, document.body)}
     </div>
   );
 }

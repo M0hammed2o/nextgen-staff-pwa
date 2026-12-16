@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "@/lib/auth";
 import { LocationProvider } from "@/lib/location";
 import LocationBanner from "@/components/LocationBanner";
+import PosPrintingRuntime from "@/lib/pos-printing/PosPrintingRuntime";
 import { BrandProvider } from "@/lib/brand-provider";
 import { BrandSync } from "@/components/BrandSync";
 import { TouchKeyboardProvider } from "@/lib/touch-keyboard";
@@ -46,6 +47,7 @@ const App = () => (
       <BrowserRouter>
       <TouchKeyboardProvider>
         <LocationBanner />
+        <PosPrintingRuntime />
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route

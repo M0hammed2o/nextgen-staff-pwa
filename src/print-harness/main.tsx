@@ -5,14 +5,12 @@
  * same page structure the till uses (a viewport-tall app shell with the
  * receipt in the Pos.tsx `fixed top-0 left-0` wrapper).
  *
- *   /print-harness.html?doc=receipt|kitchen|drinks&w=58|80&lines=60
+ *   /print-harness.html?doc=receipt&w=58|80&lines=60
  */
-import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import "@/index.css";
 import CustomerReceipt from "@/components/CustomerReceipt";
-import { KitchenTicketsDocument } from "@/components/KitchenTickets";
-import { sampleDrinkTickets, sampleLongKitchenTicket, sampleReceipt } from "@/lib/pos-printing/documents";
+import { sampleReceipt } from "@/lib/pos-printing/documents";
 
 const q = new URLSearchParams(location.search);
 const w = q.get("w") === "58" ? 58 : 80;
@@ -31,9 +29,6 @@ function Harness() {
           <CustomerReceipt document={sampleReceipt(w, lines)} />
         </div>
       )}
-      {/* Like useKitchenTicketPrinter: portalled to document.body. */}
-      {doc === "kitchen" && createPortal(<KitchenTicketsDocument tickets={[sampleLongKitchenTicket(lines)]} paperWidthMm={w} businessName="Ai-CHA test" />, document.body)}
-      {doc === "drinks" && createPortal(<KitchenTicketsDocument tickets={sampleDrinkTickets(3)} paperWidthMm={w} businessName="Ai-CHA test" />, document.body)}
     </>
   );
 }

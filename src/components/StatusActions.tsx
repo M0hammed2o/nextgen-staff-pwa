@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Order, OrderStatus, StatusUpdateRequest } from "@/types";
 import { apiClient } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { emitCashPaymentCompleted } from "@/lib/pos-events";
 import { useTouchField } from "@/hooks/useTouchField";
 
 type CashPaymentMethod = "CASH" | "CARD";
@@ -148,6 +149,20 @@ export default function StatusActions({ order, onUpdated }: StatusActionsProps) 
         payment_method: paymentMethod,
         payment_reference: paymentMethod === "CARD" ? paymentReference.trim() : null,
       });
+      // The PATCH resolved, so the server has recorded the payment. Only
+      // cash may open the drawer; card (and the manual mark-paid above)
+      // never do. The event id is per order, so a repeat is a no-op.
+      if (paymentMethod === "CASH") {
+        emitCashPaymentCompleted({
+          paymentId: `${order.id}:cash`,
+          orderId: order.id,
+          method: "CASH",
+          amountCents: order.total_cents,
+          locationId: order.location_id ?? null,
+          registerId: order.till_session_id ?? null,
+          serverConfirmed: true,
+        });
+      }
       setShowPayment(false);
       onUpdated();
     } catch (err: unknown) {

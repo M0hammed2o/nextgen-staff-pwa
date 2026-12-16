@@ -17,6 +17,7 @@ import PaymentDialog from "@/components/pos/PaymentDialog";
 import CashupDialog from "@/components/pos/CashupDialog";
 import CustomItemDialog from "@/components/pos/CustomItemDialog";
 import { customItemsPayload } from "@/lib/custom-items";
+import { openCashDrawerManually, printReceiptViaBridge, resolveActiveProfile } from "@/lib/pos-printing/runtime";
 import { cashEventFromOrder, emitCashPaymentCompleted, requestIncludesCash } from "@/lib/pos-events";
 import { useLocations } from "@/lib/location";
 import { useCurrentTill } from "@/lib/till";
@@ -27,7 +28,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useAuth } from "@/lib/auth";
 import { useBrand } from "@/lib/brand-provider";
 import { RestaurantMark } from "@/components/RestaurantIdentity";
-import { Plus, ShoppingBag, Printer, Wallet, PartyPopper, Loader2, RefreshCw, MessageCircle, AlertTriangle } from "lucide-react";
+import { Plus, ShoppingBag, Printer, Wallet, Inbox, PartyPopper, Loader2, RefreshCw, MessageCircle, AlertTriangle } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
 import { loadPosDraft, savePosDraft, clearPosDraft, type PosDraftSubmission } from "@/lib/pos-draft";
 import { useTouchField } from "@/hooks/useTouchField";
@@ -60,6 +61,7 @@ export default function Pos() {
   const [optionsItem, setOptionsItem] = useState<MenuItemEntry | null>(null);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [cashupOpen, setCashupOpen] = useState(false);
+  const [drawerNotice, setDrawerNotice] = useState<string | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -398,6 +400,21 @@ export default function Pos() {
   const deliveryFeeCents = orderMode === "DELIVERY" ? (posSettings?.delivery_fee_cents ?? 0) : 0;
   const estimatedTotalCents = Math.max(0, subtotalCents - discountCents - loyaltyDiscountPreviewCents) + deliveryFeeCents;
 
+  // Manual "Open Cash Drawer": audited server-side first (POST
+  // /pos/drawer-events), pulse only after the audit succeeds. Shown only when
+  // the active profile is ESC/POS with a drawer (a browser profile cannot open one).
+  const drawerAvailable = (() => {
+    const p = resolveActiveProfile(null, activeLocationId ?? null);
+    return p.protocol === "escpos" && p.drawer.enabled;
+  })();
+  async function handleOpenDrawer() {
+    setDrawerNotice(null);
+    const r = await openCashDrawerManually("Manual open from till");
+    if (r.status === "opened") setDrawerNotice("Drawer opened.");
+    else if (r.status === "refused" || r.status === "pending") setDrawerNotice(r.message);
+    else if (r.status === "skipped") setDrawerNotice("This printer profile has no cash drawer.");
+  }
+
   // Fetches the backend's authoritative receipt document for a just-placed
   // order and prints THAT — never a locally-rebuilt slip (see BUG-0045).
   // The sale itself is already safely saved by the time this runs (it is
@@ -405,11 +422,21 @@ export default function Pos() {
   // was created and the draft/idempotency state was cleared) — a failure
   // here can NEVER cause a second POST to /pos/orders, only a "receipt
   // didn't print" banner with a retry that re-fetches, never re-submits.
-  async function printReceiptForOrder(orderId: string) {
+  async function printReceiptForOrder(orderId: string, auto = false) {
     try {
       const doc = await fetchReceiptDocument(orderId);
       setReceiptDocument(doc);
       setPrintFailed(false);
+      // ESC/POS profile -> raw bytes through the print bridge (exact width,
+      // cut and drawer-capable printer). Anything else -> the browser flow
+      // below with the fixed flow layout. The automatic after-sale print uses
+      // a stable job id so a double finish can never print twice; a staff
+      // tap uses a fresh one so a deliberate reprint always goes out.
+      const bridged = await printReceiptViaBridge(doc, auto ? `receipt:${orderId}` : `receipt:${orderId}:${Date.now()}`);
+      if (bridged.handled) {
+        if (!bridged.ok) setPrintFailed(true);
+        return;
+      }
       setShowReceipt(true);
       // One frame for the hidden receipt to mount before window.print().
       setTimeout(() => {
@@ -454,7 +481,7 @@ export default function Pos() {
     // a paid order look like it failed, or the cashier will ring it up a
     // second time.
     if (posSettings?.receipt_auto_print !== false) {
-      void printReceiptForOrder(order.id);
+      void printReceiptForOrder(order.id, true);
     }
   }
 
@@ -710,6 +737,17 @@ export default function Pos() {
               )}
             </div>
           </div>
+          <div className="flex items-center gap-2">
+          {tillOpen && drawerAvailable && (
+            <button
+              onClick={() => void handleOpenDrawer()}
+              className="flex h-10 items-center gap-1.5 rounded-full bg-secondary px-4 text-sm font-semibold text-foreground active:bg-muted"
+              aria-label="Open Cash Drawer"
+            >
+              <Inbox className="h-5 w-5" />
+              <span className="hidden sm:inline">Open drawer</span>
+            </button>
+          )}
           <button
             onClick={() => setCashupOpen(true)}
             className={cn(
@@ -729,8 +767,12 @@ export default function Pos() {
                 down. The accessible name is unchanged at every size. */}
             <span className="hidden sm:inline">{tillOpen ? "Cash-up" : "Open till"}</span>
           </button>
+          </div>
         </div>
 
+        {drawerNotice && (
+          <p role="status" className="px-4 pb-2 text-xs text-muted-foreground">{drawerNotice}</p>
+        )}
         <div className="px-4 pb-3">
           <input
             value={search}
