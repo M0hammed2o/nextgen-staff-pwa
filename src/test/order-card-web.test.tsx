@@ -32,6 +32,14 @@ describe("OrderCard online (WEB) orders", () => {
     expect(screen.getByTestId("web-order-badge")).toBeInTheDocument();
     expect(screen.queryByTestId("web-order-payment")).toBeNull();
   });
+  it("shows the collection location when the order has one", () => {
+    renderCard(order({ location_name: "Summer Souk" }));
+    expect(screen.getByTestId("order-location")).toHaveTextContent("Collect at: Summer Souk");
+  });
+  it("shows no location line for a single-site order", () => {
+    renderCard(order({ location_name: null }));
+    expect(screen.queryByTestId("order-location")).toBeNull();
+  });
   it("does not badge POS or WhatsApp orders", () => {
     renderCard(order({ source: "WHATSAPP" }));
     expect(screen.queryByTestId("web-order-badge")).toBeNull();

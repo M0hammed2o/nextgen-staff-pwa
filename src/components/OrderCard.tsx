@@ -76,6 +76,12 @@ export default function OrderCard({ order }: OrderCardProps) {
         </div>
       </div>
 
+      {order.location_name && (
+        <p data-testid="order-location" className="mt-2 text-xs font-bold text-foreground">
+          Collect at: {order.location_name}
+        </p>
+      )}
+
       {order.source === "WEB" && order.payment_status !== "PAID" && (
         <p data-testid="web-order-payment" className="mt-2 text-xs font-semibold text-warning">
           Not paid yet · pays at collection{order.payment_method ? ` (${order.payment_method === "CARD" ? "card" : "cash"})` : ""}

@@ -103,6 +103,9 @@ export interface Order {
   order_mode: string;
   table_number: string | null;
   source: string;
+  /** Collection location (online orders at a multi-location business). */
+  location_id?: string | null;
+  location_name?: string | null;
   cash_tendered_cents: number | null;
   change_due_cents: number | null;
   till_session_id: string | null;

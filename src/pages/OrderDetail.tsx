@@ -254,6 +254,12 @@ export default function OrderDetail() {
             <span className="text-sm text-muted-foreground">Source</span>
             <span className="text-sm text-foreground">{order.source === "WEB" ? "Online order (web)" : order.source || "—"}</span>
           </div>
+          {order.location_name && (
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-muted-foreground">Location</span>
+              <span className="text-sm font-semibold text-foreground" data-testid="order-detail-location">{order.location_name}</span>
+            </div>
+          )}
           <div className="flex items-center justify-between">
             <span className="text-sm text-muted-foreground">Payment</span>
             <span className={cn(
