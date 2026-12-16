@@ -48,3 +48,10 @@ Every slip shows the order number, date and time, product, quantity, each chosen
 
 ## Tests
 `src/test/kitchen-tickets.test.ts` (splitter, including a real order captured from the production backend code), `kitchen-print-log.test.ts`, `kitchen-tickets-print.test.tsx` (hook, reprint labels, retry, queue), `pos-kitchen-autoprint.test.tsx` (checkout → receipt then slips; mode off = unchanged).
+
+## On the integrated multi-location till (feat/aicha-pos-integrated, 2026-12-16)
+
+Ported from release/souk-2026: d2a87f4/2964ea5/ad1807d/c650d26 (cherry-picks of 02da562, 261952b, d2e97db, c259461). Not ported: the offline kitchen slip (67176be, 353861e; no offline queue on this line), 86175b8 (its 58 mm geometry already exists here in lib/print-layout.ts), print-station commits.
+- Profile logic: ESC/POS profile -> `printKitchenTicketsViaBridge` (one bridge job and cut per ticket, job id `kitchen:<orderId>`, retry reuses the id so only failed slips resend; the browser dialog is never a fallback). Any other profile -> browser flow in normal flow (`KITCHEN_FLOW_RULES` = the receipt's flow rules on the kitchen root), 48/72 mm centred box, long text wraps.
+- Ticket carries the location name (order.location_name, else the till's active location; key omitted for single-location tenants), custom item lines marked "(custom item)" with description and "PREP: <instructions>".
+- Needs backend (not on the integrated backend): `kitchen_ticket_mode` in pos settings (0096) and on menu items/categories (0097). Without them the till prints one combined ticket (legacy behaviour) and automatic printing stays off.

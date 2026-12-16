@@ -11,18 +11,28 @@ import {
 } from "@/lib/kitchenTickets";
 import { getKitchenPrintRecord, recordKitchenPrint } from "@/lib/kitchenPrintLog";
 import { enqueuePrint } from "@/lib/printQueue";
+import { KITCHEN_FLOW_RULES, PRINT_PAGE_RULE, PRINT_WRAP_RULES, printableWidthMm } from "@/lib/print-layout";
+import { printKitchenTicketsViaBridge } from "@/lib/pos-printing/runtime";
 
 /**
  * Kitchen slips for one order, in the business's chosen kitchen_ticket_mode,
  * refined per product / category by the menu's overrides (see
  * lib/kitchenTickets.ts). Replaces the old single KitchenSlip.
  *
- * Printing: rendered into a portal directly under <body> and printed with
- * window.print(). While printing, every other child of <body> is display:none
- * (not visibility:hidden, which keeps its layout height and can push blank
- * pages out of a roll printer). Each slip is its own page, so a thermal
- * printer whose driver is set to "cut per page" cuts between slips — whether
- * it does depends on the printer/driver, which this app cannot see or control.
+ * Printing, one of two paths chosen by the active printer profile (the same
+ * profile logic as the customer receipt, lib/pos-printing/runtime.ts):
+ *  - ESC/POS profile: each slip goes to the local print bridge as raw ESC/POS
+ *    (one job and one cut per slip).
+ *  - Otherwise (browser): rendered into a portal directly under <body> and
+ *    printed with window.print() in normal flow (KITCHEN_FLOW_RULES, the same
+ *    rules as the receipt: every other element is display:none, nothing is
+ *    position:fixed, so a long ticket paginates instead of being cut off).
+ *    Each slip is its own page, so a printer whose driver is set to "cut per
+ *    page" cuts between slips — whether it does depends on the printer/driver,
+ *    which this app cannot see or control.
+ *
+ * Width (lib/print-layout.ts): each slip is a box of the roll's PRINTABLE width
+ * (48 mm on a 58 mm roll, 72 mm on an 80 mm roll), centred, long text wraps.
  */
 
 export const KITCHEN_PRINT_ROOT_ID = "kitchen-ticket-print-root";
@@ -39,22 +49,24 @@ interface KitchenTicketsProps {
 
 export function KitchenTicketsDocument({ tickets, paperWidthMm = 80, businessName, reprintNumber = 0 }: KitchenTicketsProps) {
   const widthMm = paperWidthMm === 58 ? 58 : 80;
+  const boxMm = printableWidthMm(widthMm);
   const base = widthMm === 58 ? 11 : 12;
   return (
-    <div id={KITCHEN_PRINT_ROOT_ID} data-paper-width-mm={widthMm} data-ticket-count={tickets.length}>
+    <div id={KITCHEN_PRINT_ROOT_ID} data-paper-width-mm={widthMm} data-printable-width-mm={boxMm} data-ticket-count={tickets.length}>
       <style>{`
         @media screen {
           #${KITCHEN_PRINT_ROOT_ID} { position: fixed; left: -10000px; top: 0; }
         }
         @media print {
-          @page { size: ${widthMm}mm auto; margin: 0; }
-          body > *:not(#${KITCHEN_PRINT_ROOT_ID}) { display: none !important; }
-          #${KITCHEN_PRINT_ROOT_ID} { position: static !important; left: 0 !important; }
+          ${PRINT_PAGE_RULE}
+          ${KITCHEN_FLOW_RULES}
+          #${KITCHEN_PRINT_ROOT_ID} { left: 0 !important; }
           .kitchen-ticket { break-after: page; page-break-after: always; }
           .kitchen-ticket:last-child { break-after: auto; page-break-after: auto; }
         }
         .kitchen-ticket {
-          width: ${widthMm}mm; box-sizing: border-box; padding: 3mm;
+          width: ${boxMm}mm; max-width: 100%; margin: 0 auto; box-sizing: border-box; padding: 3mm 1mm;
+          ${PRINT_WRAP_RULES}
           font-family: 'Courier New', monospace; font-size: ${base}px; line-height: 1.25;
           color: #000; background: #fff;
         }
@@ -71,6 +83,11 @@ export function KitchenTicketsDocument({ tickets, paperWidthMm = 80, businessNam
             </div>
           )}
           {businessName && <div style={{ textAlign: "center", fontSize: `${base - 1}px` }}>{businessName}</div>}
+          {t.locationName && (
+            <div data-testid="kitchen-ticket-location" style={{ textAlign: "center", fontWeight: "bold" }}>
+              {t.locationName}
+            </div>
+          )}
           <div style={{ textAlign: "center", fontWeight: "bold" }}>
             KITCHEN{t.count > 1 ? ` ${t.index} of ${t.count}` : ""}
           </div>
@@ -91,7 +108,9 @@ export function KitchenTicketsDocument({ tickets, paperWidthMm = 80, businessNam
             <div key={i} data-testid="kitchen-ticket-line">
               <div className="kt-line">
                 {line.quantity} x {line.name}
+                {line.isCustom ? " (custom item)" : ""}
               </div>
+              {line.isCustom && line.description && <div className="kt-sub">{line.description}</div>}
               {line.modifiers.map((m) => (
                 <div key={m.label} className="kt-sub">
                   {m.label}: {m.value}
@@ -111,7 +130,8 @@ export function KitchenTicketsDocument({ tickets, paperWidthMm = 80, businessNam
               ))}
               {line.note && (
                 <div className="kt-sub" style={{ fontWeight: "bold", fontStyle: "italic" }}>
-                  → {line.note.toUpperCase()}
+                  {line.isCustom ? "PREP: " : "→ "}
+                  {line.note.toUpperCase()}
                 </div>
               )}
             </div>
@@ -145,6 +165,8 @@ interface PrinterOptions {
    * (buildKitchenTicketRules). Applied only while `mode` is a chosen mode.
    */
   rules?: KitchenTicketRules | null;
+  /** The till's active location name; used when the order itself carries none. */
+  locationName?: string | null;
 }
 
 interface Job {
@@ -162,9 +184,11 @@ interface Job {
  *
  * Render `kitchenPrintElement` anywhere in the page (it portals to <body>).
  */
-export function useKitchenTicketPrinter({ businessId, businessName, paperWidthMm, mode, rules }: PrinterOptions) {
+export function useKitchenTicketPrinter({ businessId, businessName, paperWidthMm, mode, rules, locationName }: PrinterOptions) {
   const [job, setJob] = useState<Job | null>(null);
   const [failedOrder, setFailedOrder] = useState<Order | null>(null);
+  // Bridge job id of the failed attempt: a retry reuses it so slips already sent are not printed twice.
+  const failedJobIdRef = useRef<string | null>(null);
   const autoRequested = useRef(new Set<string>());
   // False once the component that owns this hook has unmounted: jobs still
   // waiting in the print queue must not print (their slips would never be in the DOM).
@@ -178,7 +202,7 @@ export function useKitchenTicketPrinter({ businessId, businessName, paperWidthMm
 
   /** Resolves true only when the print dialog was opened without an error; never rejects. */
   const printKitchenTickets = useCallback(
-    (order: Order, kind: "auto" | "manual" = "manual"): Promise<boolean> => {
+    (order: Order, kind: "auto" | "manual" = "manual", retryJobId?: string): Promise<boolean> => {
       let printed = false;
       return enqueuePrint(async (ctx) => {
         if (!aliveRef.current || ctx.cancelled()) {
@@ -191,7 +215,28 @@ export function useKitchenTicketPrinter({ businessId, businessName, paperWidthMm
           autoRequested.current.add(order.id);
         }
         try {
-          const tickets = buildKitchenTickets(order, normaliseKitchenTicketMode(mode), kitchenTicketRulesFor(mode, rules));
+          const tickets = buildKitchenTickets(order, normaliseKitchenTicketMode(mode), kitchenTicketRulesFor(mode, rules), locationName);
+          // ESC/POS profile: raw bytes through the print bridge, one job per slip.
+          const jobId = retryJobId ?? (kind === "auto" ? `kitchen:${order.id}` : `kitchen:${order.id}:reprint:${Date.now()}`);
+          const bridged = await printKitchenTicketsViaBridge(
+            tickets,
+            jobId,
+            { businessName, reprintNumber: prior ? prior.prints : 0, paperWidthMm },
+          );
+          if (bridged.handled) {
+            if (!bridged.ok) {
+              if (kind === "auto") autoRequested.current.delete(order.id);
+              failedJobIdRef.current = jobId;
+              setFailedOrder(order);
+              return;
+            }
+            if (businessId) recordKitchenPrint(businessId, order.id);
+            printed = true;
+            failedJobIdRef.current = null;
+            setFailedOrder(null);
+            return;
+          }
+          failedJobIdRef.current = null;
           setJob({ tickets, reprintNumber: prior ? prior.prints : 0 });
           // One frame for the portal to mount before window.print().
           await new Promise<void>((resolve) => setTimeout(resolve, 100));
@@ -226,11 +271,11 @@ export function useKitchenTicketPrinter({ businessId, businessName, paperWidthMm
         },
       );
     },
-    [businessId, mode, rules],
+    [businessId, businessName, paperWidthMm, mode, rules, locationName],
   );
 
   const retryKitchenPrint = useCallback(() => {
-    if (failedOrder) void printKitchenTickets(failedOrder, "manual");
+    if (failedOrder) void printKitchenTickets(failedOrder, "manual", failedJobIdRef.current ?? undefined);
   }, [failedOrder, printKitchenTickets]);
 
   const kitchenPrintElement =

@@ -3,11 +3,6 @@ import { render, screen, fireEvent, cleanup, waitFor, act } from "@testing-libra
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TouchKeyboardProvider } from "@/lib/touch-keyboard";
-import { OfflineContext, countEntries, type OfflineContextValue } from "@/lib/offline/offline-context";
-import { OfflineQueue } from "@/lib/offline/queue";
-import { MemoryStore } from "@/lib/offline/store";
-import { trainingStore } from "@/lib/offline/training";
-import type { QueueEntry } from "@/lib/offline/types";
 import { __resetPrintQueueForTests } from "@/lib/printQueue";
 import { __resetSafeStorageForTests } from "@/lib/safe-storage";
 import { useKitchenTicketPrinter } from "@/components/KitchenTickets";
@@ -17,8 +12,9 @@ import type { Order } from "@/types";
 
 /**
  * Per-product / per-category kitchen ticket rules, end to end in the till:
- * online sale, offline cash sale, order-screen print and REPRINT #n, practice
- * mode. The menu (GET /menu/items, /menu/categories) carries the overrides;
+ * online sale, order-screen print and REPRINT #n. (The offline cash sale and
+ * practice-mode cases of release/souk-2026 are not here: neither feature is on
+ * this line.) The menu (GET /menu/items, /menu/categories) carries the overrides;
  * the cone item is CONSOLIDATED, both drink categories PER_UNIT. Synthetic data.
  */
 
@@ -112,7 +108,6 @@ beforeEach(() => {
   sessionStorage.clear();
   __resetSafeStorageForTests();
   __resetPrintQueueForTests();
-  trainingStore.reset();
   prints = [];
   settings = {
     cash_enabled: true, card_enabled: false, other_payment_enabled: false, table_number_required: false,
@@ -146,7 +141,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  trainingStore.reset();
   vi.clearAllMocks();
 });
 
@@ -171,7 +165,7 @@ function expectAcceptanceSlips(kitchen: string[]) {
   expect(kitchen[3]).not.toContain("cone");
 }
 
-function renderPos(offline?: OfflineContextValue) {
+function renderPos() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = (
     <MemoryRouter initialEntries={["/pos"]}>
@@ -182,7 +176,7 @@ function renderPos(offline?: OfflineContextValue) {
       </QueryClientProvider>
     </MemoryRouter>
   );
-  render(offline ? <OfflineContext.Provider value={offline}>{tree}</OfflineContext.Provider> : tree);
+  render(tree);
 }
 
 async function payCash(taps: string[]) {
@@ -191,15 +185,6 @@ async function payCash(taps: string[]) {
   fireEvent.click(await screen.findByRole("button", { name: /Cash/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Exact" }));
   fireEvent.click(await screen.findByRole("button", { name: "Complete sale" }));
-}
-
-function offlineValue(online: boolean, queue: OfflineQueue): OfflineContextValue {
-  return {
-    available: true, online, entries: [] as QueueEntry[], counts: countEntries([]), authRequired: false,
-    syncNow: async () => undefined,
-    enqueueSale: (payload) => queue.enqueueSale({ businessId: "biz-rules", staffId: "user-1", payload }),
-    retry: async () => undefined, discard: async () => undefined,
-  };
 }
 
 describe("online sale (acceptance example)", () => {
@@ -224,41 +209,6 @@ describe("online sale (acceptance example)", () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(prints).toEqual([{ receipts: 1, kitchen: [] }]);
   });
-});
-
-describe("offline cash sale", () => {
-  it("resolves the same overrides from the cached menu: 2 cones on one ticket, 2 lemonades on one ticket each", async () => {
-    const queue = new OfflineQueue(new MemoryStore());
-    renderPos(offlineValue(false, queue));
-    await payCash(["Ice cream cone", "Ice cream cone", "Lemonade", "Lemonade"]);
-    await screen.findByTestId("local-sale-overlay");
-    await waitFor(() => expect(prints).toHaveLength(1), { timeout: 3000 });
-    const entry = (await queue.list())[0];
-    const kitchen = prints[0].kitchen;
-    expect(kitchen.map(heading)).toEqual(["KITCHEN 1 of 3", "KITCHEN 2 of 3", "KITCHEN 3 of 3"]);
-    expect(kitchen.every((s) => s.includes("OFFLINE SALE") && s.includes(`#${entry.local_ref}`))).toBe(true);
-    expect(kitchen[0]).toContain("2 x Ice cream cone");
-    expect(kitchen[1]).toContain("1 x Lemonade");
-    expect(kitchen[2]).toContain("1 x Lemonade");
-    expect(postMock).not.toHaveBeenCalled();
-  });
-});
-
-describe("practice mode", () => {
-  for (const online of [true, false]) {
-    it(`a practice sale (${online ? "online" : "offline"}) prints no kitchen ticket, whatever the overrides`, async () => {
-      trainingStore.setActive(true);
-      const queue = new OfflineQueue(new MemoryStore());
-      renderPos(offlineValue(online, queue));
-      await payCash(["Ice cream cone", "Lemonade"]);
-      await screen.findByText("Practice sale — not real");
-      await new Promise((r) => setTimeout(r, 400));
-      expect(window.print).not.toHaveBeenCalled();
-      expect(prints).toHaveLength(0);
-      expect(postMock).not.toHaveBeenCalled();
-      expect(await queue.list()).toHaveLength(0);
-    });
-  }
 });
 
 describe("order screen: manual print and REPRINT #n", () => {

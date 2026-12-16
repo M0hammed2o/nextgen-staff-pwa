@@ -10,8 +10,9 @@
  *  - Printer profile: the active location's `printer_profile` (GET
  *    /v1/business/locations) wins; otherwise the device-saved profile
  *    (profiles.ts) applies. Profiles are per location, not per register.
- *  - Receipts: when the active profile is ESC/POS the receipt goes to the
- *    bridge as raw ESC/POS; otherwise the caller uses the browser print flow.
+ *  - Receipts and kitchen tickets: when the active profile is ESC/POS they go
+ *    to the bridge as raw ESC/POS (one job per kitchen ticket); otherwise the
+ *    caller uses the browser print flow.
  *
  * A bridge or printer failure never touches a payment: the sale is saved
  * before any of this runs and every failure is reported, never thrown into
@@ -22,7 +23,8 @@ import type { ReceiptDocument } from "@/types/receipt";
 import { loadBridgeConfig, PrintBridgeClient } from "./bridge-client";
 import { DrawerController, type DrawerOutcome } from "./drawer";
 import { encodeTicket } from "./esc-pos";
-import { receiptToLines } from "./documents";
+import { kitchenTicketToLines, receiptToLines } from "./documents";
+import type { KitchenTicket } from "@/lib/kitchenTickets";
 import { JobDedupe } from "./job-dedupe";
 import {
   onCashPaymentCompleted,
@@ -150,6 +152,47 @@ export async function printReceiptViaBridge(doc: ReceiptDocument, jobId: string,
   if (r.ok) return { handled: true, ok: true };
   dedupe.release(jobId);
   return { handled: true, ok: false, message: (r as { message: string }).message };
+}
+
+export interface KitchenBridgeResult extends ReceiptBridgeResult {
+  /** Tickets that did not reach the printer (retry the same jobId to send only these). */
+  failed?: number;
+}
+
+/**
+ * Sends kitchen tickets to the print bridge when the active profile is ESC/POS:
+ * one bridge job (and one cut, if the profile has a cutter) per ticket, so a
+ * drink-per-ticket order comes out as separate slips. Ticket i has job id
+ * `<jobId>:<i>`; a retry with the SAME jobId skips tickets already sent
+ * (device dedupe) and re-sends only the failed ones. Use a new jobId for a
+ * deliberate reprint.
+ */
+export async function printKitchenTicketsViaBridge(
+  tickets: KitchenTicket[],
+  jobId: string,
+  opts: { businessName?: string; reprintNumber?: number; paperWidthMm?: number | null } = {},
+  dedupe: JobDedupe = new JobDedupe(),
+): Promise<KitchenBridgeResult> {
+  const profile = resolveActiveProfile(opts.paperWidthMm ?? null);
+  if (profile.protocol !== "escpos") return { handled: false };
+  let failed = 0;
+  let message: string | undefined;
+  for (const [i, t] of tickets.entries()) {
+    const id = `${jobId}:${i + 1}`;
+    if (!dedupe.claim(id)) continue; // already sent
+    let r;
+    try {
+      r = await bridge().print(id, profile.bridgePrinter, encodeTicket(kitchenTicketToLines(t, opts), profile));
+    } catch {
+      r = { ok: false as const, reason: "unreachable" as const, message: "The print bridge could not be reached" };
+    }
+    if (!r.ok) {
+      dedupe.release(id);
+      failed += 1;
+      message = (r as { message: string }).message;
+    }
+  }
+  return failed === 0 ? { handled: true, ok: true } : { handled: true, ok: false, failed, message };
 }
 
 let started = false;

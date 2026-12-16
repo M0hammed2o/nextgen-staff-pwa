@@ -83,6 +83,10 @@ export interface OrderItem {
   /** Multi-location POS: a free-text "custom item" line (not a catalogue item). */
   is_custom?: boolean;
   custom_description?: string | null;
+  /** Chosen product variant, shown as a "Variant" row on kitchen tickets. Absent on an older backend. */
+  variant_label_snapshot?: string | null;
+  /** Net weight of a sold-by-weight line (kitchen tickets keep it); absent on normal lines. */
+  weight_grams?: number | null;
 }
 
 export type PaymentStatus =

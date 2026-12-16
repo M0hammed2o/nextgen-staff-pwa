@@ -1,6 +1,6 @@
 /**
  * Turns the till's existing print models into ESC/POS ticket lines:
- *  - KitchenTicket (kitchen-ticket-types.ts; see its header) — already carries the tenant's
+ *  - KitchenTicket (lib/kitchenTickets.ts) — already carries the tenant's
  *    ticket rules (e.g. Ai-CHA: consolidated cone ticket, one drink ticket per
  *    physical drink), so the escpos path prints exactly the slips the browser
  *    path prints, one ESC/POS document (and one cut, if any) per slip.
@@ -10,7 +10,7 @@
  *    receipt layout; see TODO in WORKLOG 2026-12-16 about converging the two.
  * Plus the sample documents used by the printer test screen.
  */
-import type { KitchenTicket } from "./kitchen-ticket-types";
+import type { KitchenTicket } from "@/lib/kitchenTickets";
 import type { ReceiptDocument } from "@/types/receipt";
 import type { TicketLine } from "./esc-pos";
 import type { CustomItemLineInput } from "./pos-hooks";
@@ -21,6 +21,7 @@ export function kitchenTicketToLines(t: KitchenTicket, opts: { businessName?: st
   const out: TicketLine[] = [];
   if (opts.reprintNumber && opts.reprintNumber > 0) out.push({ kind: "text", text: `*** REPRINT #${opts.reprintNumber} ***`, align: "center", bold: true });
   if (opts.businessName) out.push({ kind: "text", text: opts.businessName, align: "center" });
+  if (t.locationName) out.push({ kind: "text", text: t.locationName, align: "center", bold: true });
   out.push({ kind: "text", text: `KITCHEN${t.count > 1 ? ` ${t.index} of ${t.count}` : ""}`, align: "center", bold: true });
   out.push({ kind: "text", text: `#${t.orderNumber ?? "-"}`, align: "center", bold: true, big: true });
   if (t.fallbackNote) out.push({ kind: "text", text: t.fallbackNote, align: "center", bold: true });
@@ -34,12 +35,13 @@ export function kitchenTicketToLines(t: KitchenTicket, opts: { businessName?: st
   out.push({ kind: "rule" });
   if (t.lines.length === 0) out.push({ kind: "text", text: "No items" });
   for (const line of t.lines) {
-    const qty = line.weightGrams != null ? `${line.weightGrams} g` : `${line.quantity}x`;
-    out.push({ kind: "text", text: `${qty} ${line.name}`, bold: true });
+    // A weighed line's name already carries its weight ("<name> - 0.25 kg").
+    out.push({ kind: "text", text: `${line.quantity}x ${line.name}${line.isCustom ? " (custom item)" : ""}`, bold: true });
+    if (line.isCustom && line.description) out.push({ kind: "text", text: line.description, indent: 2 });
     for (const m of line.modifiers) out.push({ kind: "text", text: `${m.label}: ${m.value}`, indent: 2 });
     for (const a of line.addOns) out.push({ kind: "text", text: `+ ${a.quantity > 1 ? `${a.quantity}x ` : ""}${a.name}`, indent: 2 });
     for (const r of line.removed) out.push({ kind: "text", text: `NO ${r}`, indent: 2, bold: true });
-    if (line.note) out.push({ kind: "text", text: `Note: ${line.note}`, indent: 2 });
+    if (line.note) out.push({ kind: "text", text: `${line.isCustom ? "PREP" : "Note"}: ${line.note}`, indent: 2, bold: true });
   }
   if (t.orderNote) {
     out.push({ kind: "rule" });
@@ -136,7 +138,7 @@ export function sampleReceipt(paperWidthMm: 58 | 80, lineCount = 30): ReceiptDoc
 }
 
 function baseTicket(index: number, count: number): KitchenTicket {
-  return { orderId: "test-order", orderNumber: "TEST-0001", createdAt: "2026-12-16T10:00:00Z", mode: "CONSOLIDATED", fallbackNote: null, index, count, lines: [], orderNote: null, orderMode: "PICKUP", tableNumber: null, customerName: "Test", phoneNumber: null, deliveryAddress: null, paid: true, totalCents: null } as KitchenTicket;
+  return { orderId: "test-order", orderNumber: "TEST-0001", createdAt: "2026-12-16T10:00:00Z", mode: "CONSOLIDATED", fallbackNote: null, index, count, lines: [], orderNote: null, orderMode: "PICKUP", tableNumber: null, locationName: "Test location", customerName: "Test", phoneNumber: null, deliveryAddress: null, paid: true, totalCents: null } as KitchenTicket;
 }
 
 export function sampleLongKitchenTicket(lineCount = 25): KitchenTicket {
@@ -144,6 +146,7 @@ export function sampleLongKitchenTicket(lineCount = 25): KitchenTicket {
   for (let i = 1; i <= lineCount; i++) {
     t.lines.push({ name: `Ice cream cone ${i}`, quantity: 1, weightGrams: null, modifiers: [{ label: "Flavour", value: i % 2 ? "Vanilla, Chocolate" : "Strawberry" }, { label: "Topping", value: "Sprinkles" }], addOns: i % 3 === 0 ? [{ name: "Extra scoop", quantity: 1 }] : [], removed: i % 4 === 0 ? ["nuts"] : [], note: i % 6 === 0 ? "Allergy: nuts - keep separate" : null });
   }
+  t.lines.push({ name: "Open-price special", quantity: 2, weightGrams: null, modifiers: [], addOns: [], removed: [], note: "warm, cut in half, no packaging", isCustom: true, description: "Custom item entered at the till" });
   t.orderNote = `END OF LONG KITCHEN TICKET - ${lineCount} lines`;
   return t;
 }

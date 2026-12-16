@@ -63,7 +63,7 @@ export default function OrderDetail() {
   // overrides are ignored and this screen prints one combined slip, as before.
   // include_inactive so a product switched off since the sale still resolves
   // the same way; a product deleted since falls back to the business mode.
-  const kitchenRulesWanted = industry.capabilities.kitchen && isKitchenTicketMode(posSettings?.kitchen_ticket_mode);
+  const kitchenRulesWanted = isKitchenTicketMode(posSettings?.kitchen_ticket_mode);
   const kitchenMenuItems = useQuery<MenuItemEntry[]>({
     queryKey: ["kitchen-rules-items"],
     queryFn: () => apiClient.get<MenuItemEntry[]>("/v1/business/menu/items?include_inactive=true"),

@@ -11,7 +11,7 @@ mkdirSync(outDir, { recursive: true });
 // A Windows roll-printer driver still reports a finite "page" (commonly
 // 58x297 / 80x297 mm); 297 mm is used here so a long receipt crosses it.
 const cases = [
-  ["receipt", 58, 60], ["receipt", 80, 60], ["kitchen", 58, 25], ["kitchen", 80, 25], ["drinks", 58, 3], ["drinks", 80, 3],
+  ["receipt", 58, 60], ["receipt", 80, 60], ["kitchen", 58, 25], ["kitchen", 80, 25], ["drinks", 58, 3], ["drinks", 80, 3], ["order", 58, 14], ["order", 80, 14],
 ];
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

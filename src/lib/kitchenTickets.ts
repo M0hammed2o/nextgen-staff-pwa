@@ -155,7 +155,12 @@ export interface KitchenTicketLine {
   modifiers: KitchenTicketModifier[];
   addOns: Array<{ name: string; quantity: number }>;
   removed: string[];
+  /** The line's special instructions; for a custom item line these are the PREP instructions. */
   note: string | null;
+  /** Multi-location POS: a free-text custom item (not a catalogue product). Absent on normal lines. */
+  isCustom?: boolean;
+  /** A custom item's description (what the cashier typed); absent on normal lines. */
+  description?: string | null;
 }
 
 export interface KitchenTicket {
@@ -176,6 +181,8 @@ export interface KitchenTicket {
   orderNote: string | null;
   orderMode: string | null;
   tableNumber: string | null;
+  /** Location (branch/stall) the order was taken at; absent for a single-location business (key omitted so their tickets stay byte-identical). */
+  locationName?: string | null;
   customerName: string | null;
   /**
    * Phone and address only on the combined (CONSOLIDATED) slip, which keeps every
@@ -210,6 +217,9 @@ function lineFromItem(item: OrderItem): KitchenTicketLine {
     addOns: (item.add_ons_snapshot ?? []).map((a) => ({ name: a.name, quantity: a.quantity ?? 1 })),
     removed: (item.removed_ingredients_snapshot ?? []).map((r) => r.name),
     note: item.special_instructions?.trim() || null,
+    // Custom item lines (multi-location POS) are marked so the kitchen can tell a
+    // free-text item from a menu item; their prep instructions travel in `note`.
+    ...(item.is_custom ? { isCustom: true, description: item.custom_description?.trim() || null } : {}),
   };
 }
 
@@ -222,6 +232,8 @@ export function lineSignature(line: KitchenTicketLine): string {
     [...line.addOns].sort((a, b) => a.name.localeCompare(b.name)).map((a) => [a.name, a.quantity]),
     [...line.removed].sort(),
     line.note,
+    line.isCustom ?? false,
+    line.description ?? null,
   ]);
 }
 
@@ -245,7 +257,13 @@ interface TicketGroup {
  * kitchenTicketRulesFor. Without rules every line uses `mode`, exactly as before
  * overrides existed.
  */
-export function buildKitchenTickets(order: Order, mode: KitchenTicketMode, rules?: KitchenTicketRules | null): KitchenTicket[] {
+export function buildKitchenTickets(
+  order: Order,
+  mode: KitchenTicketMode,
+  rules?: KitchenTicketRules | null,
+  /** Fallback location name when the order itself carries none (the till's active location). */
+  locationName?: string | null,
+): KitchenTicket[] {
   const lines = (order.items ?? [])
     .filter((i) => i.quantity > 0)
     .map((i) => ({ line: lineFromItem(i), mode: resolveKitchenTicketMode(i.menu_item_id, mode, rules) }));
@@ -287,7 +305,9 @@ export function buildKitchenTickets(order: Order, mode: KitchenTicketMode, rules
 
   return groups.map((g, i) => {
     const consolidated = g.mode === "CONSOLIDATED";
+    const location = order.location_name?.trim() || locationName?.trim() || null;
     return {
+      ...(location ? { locationName: location } : {}),
       orderId: order.id,
       orderNumber: order.order_number,
       createdAt: order.created_at,

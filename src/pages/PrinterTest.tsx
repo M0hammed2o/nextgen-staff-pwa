@@ -16,6 +16,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
 import CustomerReceipt from "@/components/CustomerReceipt";
+import { KitchenTicketsDocument } from "@/components/KitchenTickets";
 import { BUILTIN_PROFILES, loadProfile, saveProfile, type PrinterProfile, type ProfileScope } from "@/lib/pos-printing/profiles";
 import { encodeTicket, renderTicketText, type TicketLine } from "@/lib/pos-printing/esc-pos";
 import { kitchenTicketToLines, receiptToLines, sampleDrinkTickets, sampleLongKitchenTicket, sampleReceipt } from "@/lib/pos-printing/documents";
@@ -55,17 +56,13 @@ export default function PrinterTest() {
     const docs = linesFor(s);
     setPreview(docs.flatMap((d, i) => [...(i ? ["", "-------- next ticket --------", ""] : []), ...renderTicketText(d, profile.charsPerLine)]));
     if (profile.protocol === "browser-none") {
-      if (s !== "receipt") {
-        setStatus("Kitchen ticket browser printing is not on this build. Choose an ESC/POS profile to test kitchen tickets.");
-        return;
-      }
       setBrowserDoc(s);
       // Let React mount the print document, then open the print dialog.
       setTimeout(() => {
         window.print();
         setBrowserDoc(null);
       }, 300);
-      setStatus("Sent to the browser print dialog. Pick the receipt printer and its roll paper size, margins none.");
+      setStatus(`Sent to the browser print dialog${s === "receipt" ? "" : " (kitchen tickets: one page per ticket)"}. Pick the receipt printer and its roll paper size, margins none.`);
       return;
     }
     const b = bridge();
@@ -193,6 +190,15 @@ export default function PrinterTest() {
       </div>
 
       {browserDoc === "receipt" && <CustomerReceipt document={sampleReceipt(width, 30)} />}
+      {(browserDoc === "kitchen" || browserDoc === "drinks") &&
+        createPortal(
+          <KitchenTicketsDocument
+            tickets={browserDoc === "kitchen" ? [sampleLongKitchenTicket(25)] : sampleDrinkTickets(3)}
+            paperWidthMm={width}
+            businessName="Printer test"
+          />,
+          document.body,
+        )}
     </div>
   );
 }

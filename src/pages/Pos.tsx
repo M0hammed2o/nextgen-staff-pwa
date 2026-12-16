@@ -47,7 +47,7 @@ function newIdempotencyKey(): string {
 export default function Pos() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const { activeLocationId } = useLocations();
+  const { activeLocationId, activeLocation } = useLocations();
   // Restaurant identity for the header. Falls back to the saved business name
   // and finally to a neutral product name, so an unbranded tenant still gets a
   // deliberate header rather than an empty space.
@@ -174,6 +174,7 @@ export default function Pos() {
     paperWidthMm: posSettings?.receipt_paper_width_mm,
     mode: posSettings?.kitchen_ticket_mode,
     rules: kitchenTicketRules,
+    locationName: activeLocation?.name ?? null,
   });
 
   // Entitlement only. A `true` here means the module is switched on for this

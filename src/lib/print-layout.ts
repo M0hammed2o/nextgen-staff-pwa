@@ -56,9 +56,21 @@ export const PRINT_WRAP_RULES = "overflow-wrap: anywhere; word-break: break-word
  * station portal, a dialog) without each caller changing. Needs CSS :has()
  * (Chrome/Edge 105+, Safari 15.4+, Firefox 121+).
  */
-export const RECEIPT_FLOW_RULES = [
-  "html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }",
-  "body *:has(.customer-receipt) { display: block !important; position: static !important; transform: none !important; overflow: visible !important; height: auto !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; }",
-  "body > :not(:has(.customer-receipt)):not(.customer-receipt), body *:has(.customer-receipt) > :not(:has(.customer-receipt)):not(.customer-receipt) { display: none !important; }",
-  ".customer-receipt { position: static !important; break-inside: auto; }",
-].join("\n          ");
+export function printFlowRules(root: string): string {
+  return [
+    "html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }",
+    `body *:has(${root}) { display: block !important; position: static !important; transform: none !important; overflow: visible !important; height: auto !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; }`,
+    `body > :not(:has(${root})):not(${root}), body *:has(${root}) > :not(:has(${root})):not(${root}) { display: none !important; }`,
+    `${root} { position: static !important; break-inside: auto; }`,
+  ].join("\n          ");
+}
+
+/** Flow rules for the customer receipt. */
+export const RECEIPT_FLOW_RULES = printFlowRules(".customer-receipt");
+
+/**
+ * Flow rules for kitchen tickets (same fix, same rules: the tickets print in
+ * normal flow, so a long ticket is paginated, never clipped at the first page).
+ * The tickets' own `break-after: page` still gives each ticket its own page.
+ */
+export const KITCHEN_FLOW_RULES = printFlowRules("#kitchen-ticket-print-root");
