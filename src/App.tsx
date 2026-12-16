@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "@/lib/auth";
+import { LocationProvider } from "@/lib/location";
+import LocationBanner from "@/components/LocationBanner";
 import { BrandProvider } from "@/lib/brand-provider";
 import { BrandSync } from "@/components/BrandSync";
 import { TouchKeyboardProvider } from "@/lib/touch-keyboard";
@@ -37,10 +39,12 @@ const App = () => (
           but OUTSIDE the router, so the restaurant's colours are already on
           <html> before the first route renders -- including /login, which is
           the PIN screen a cashier sees at the start of every shift. */}
+      <LocationProvider>
       <BrandProvider>
       <BrandSync />
       <BrowserRouter>
       <TouchKeyboardProvider>
+        <LocationBanner />
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route
@@ -119,6 +123,7 @@ const App = () => (
       </TouchKeyboardProvider>
       </BrowserRouter>
       </BrandProvider>
+      </LocationProvider>
     </AuthProvider>
   </QueryClientProvider>
   </ErrorBoundary>

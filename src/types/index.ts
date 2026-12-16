@@ -75,6 +75,9 @@ export interface OrderItem {
   selected_options_snapshot: Array<{ group_name: string; option_name: string; price_delta_cents: number }> | null;
   removed_ingredients_snapshot: Array<{ id: string; name: string }> | null;
   special_instructions: string | null;
+  /** Multi-location POS: a free-text "custom item" line (not a catalogue item). */
+  is_custom?: boolean;
+  custom_description?: string | null;
 }
 
 export type PaymentStatus =
@@ -273,8 +276,19 @@ export interface POSOrderItemRequest {
   special_instructions?: string | null;
 }
 
+export interface POSCustomItemRequest {
+  name: string;
+  description?: string | null;
+  unit_price_cents: number;
+  quantity: number;
+  prep_instructions?: string | null;
+}
+
 export interface POSOrderCreateRequest {
   items: POSOrderItemRequest[];
+  /** Multi-location POS: staff-priced free-text lines. `items` may be empty if this is not. */
+  custom_items?: POSCustomItemRequest[];
+  location_id?: string | null;
   order_mode: "PICKUP" | "DELIVERY" | "DINE_IN";
   table_number?: string | null;
   customer_name?: string | null;
@@ -445,6 +459,11 @@ export interface POSSettings {
   // PaymentDialog.tsx's split-payment "+ Add payment" method list.
   pay_by_link_enabled?: boolean;
 
+  // Custom (free-text) items on the till. Optional: older backends omit both
+  // -- treat `undefined` as disabled.
+  custom_items_enabled?: boolean;
+  max_custom_unit_price_cents?: number;
+
   // Whether this tenant's subscription includes POS at all ("WhatsApp-only"
   // plans do not). Optional/possibly absent on older backend responses
   // during rollout — treat `undefined` the same as `true` (POS enabled),
@@ -550,6 +569,18 @@ export interface StocktakeHistoryEntry {
 }
 
 // ── Till (cash-up) — backend/app/api/v1/routes_pos.py ──────────────────────
+export interface TillClosingSummary {
+  cash_sales_cents: number;
+  card_sales_cents: number;
+  other_sales_cents: number;
+  cash_refunds_cents: number;
+  cash_in_cents: number;
+  cash_out_cents: number;
+  drawer_opens: number;
+  order_count: number;
+  custom_line_count: number;
+}
+
 export interface TillSession {
   id: string;
   status: "OPEN" | "CLOSED";
@@ -561,14 +592,56 @@ export interface TillSession {
   cash_refunds_cents?: number | null;
   opened_at: string;
   closed_at: string | null;
+  // Multi-location POS
+  location_id?: string | null;
+  location_name?: string | null;
+  register_name?: string | null;
+  notes?: string | null;
+  closing_summary?: TillClosingSummary | null;
 }
 
 export interface TillOpenRequest {
   opening_float_cents: number;
+  location_id?: string;
+  register_name?: string;
 }
 
 export interface TillCloseRequest {
   counted_cash_cents: number;
+  notes?: string;
+}
+
+export type CashMovementKind = "CASH_IN" | "CASH_OUT";
+
+export interface CashMovementRequest {
+  kind: CashMovementKind;
+  amount_cents: number;
+  reason: string;
+  idempotency_key: string;
+}
+
+export interface CashMovement {
+  id: string;
+  kind: CashMovementKind;
+  amount_cents: number;
+  reason: string;
+  created_at: string;
+}
+
+// GET /v1/business/locations
+export interface BusinessLocation {
+  id: string;
+  slug: string;
+  name: string;
+  address_label: string | null;
+  is_active: boolean;
+  online_enabled: boolean;
+  online_paused: boolean;
+  hours: unknown;
+  prep_minutes: number | null;
+  sort_order: number;
+  printer_profile: unknown;
+  qr_asset_url: string | null;
 }
 
 // GET /v1/business/loyalty/customers/lookup?phone= — mirrors
@@ -622,4 +695,8 @@ export interface CartLine {
   removedIngredientIds: string[];
   removedIngredientsDisplay: { id: string; name: string }[];
   specialInstructions: string | null;
+  /** Custom (free-text) line: priced by staff, sent in `custom_items`, not `items`. */
+  isCustom?: boolean;
+  customDescription?: string | null;
+  prepInstructions?: string | null;
 }

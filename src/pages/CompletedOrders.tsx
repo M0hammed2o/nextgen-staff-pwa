@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
 import type { Order, PaginatedResponse } from "@/types";
+import { useLocations, filterOrdersByLocation } from "@/lib/location";
 import OrderCard from "@/components/OrderCard";
 import EmptyState from "@/components/EmptyState";
 import { ClipboardCheck } from "lucide-react";
@@ -14,7 +15,9 @@ export default function CompletedOrders() {
     queryFn: () => apiClient.get<PaginatedResponse<Order>>("/v1/business/orders?status=COLLECTED,DELIVERED"),
   });
 
-  const orders = ordersRes?.data ?? [];
+  const { hasLocations, activeLocationId, canViewAll, activeLocation } = useLocations();
+  const [showAllLocations, setShowAllLocations] = useState(false);
+  const orders = filterOrdersByLocation(ordersRes?.data ?? [], activeLocationId, showAllLocations);
 
   const filtered = search.trim()
     ? orders.filter(
@@ -56,6 +59,12 @@ export default function CompletedOrders() {
       </header>
 
       <div className="mx-auto max-w-lg px-4 py-4">
+        {hasLocations && canViewAll && activeLocationId && (
+          <label className="mb-3 flex items-center gap-2 text-sm text-foreground">
+            <input type="checkbox" checked={showAllLocations} onChange={(e) => setShowAllLocations(e.target.checked)} />
+            All locations{!showAllLocations && activeLocation ? ` (showing ${activeLocation.name})` : ""}
+          </label>
+        )}
         <input
           type="search"
           value={search}

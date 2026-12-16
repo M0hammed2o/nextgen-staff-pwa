@@ -4,7 +4,7 @@ import { apiClient } from "@/lib/api";
 import type { ApiFetchError } from "@/lib/api";
 import type {
   CartLine, LoyaltyRewardResponse, MenuCategoryEntry, MenuItemEntry, Order, PaymentIntent, POSCheckoutPaymentPayload,
-  POSOrderCreateRequest, POSSettings, TillSession,
+  POSOrderCreateRequest, POSSettings,
 } from "@/types";
 import type { ReceiptDocument } from "@/types/receipt";
 import { fetchReceiptDocument } from "@/lib/receipts";
@@ -15,6 +15,11 @@ import CartPanel, { lineTotalCents, type OrderMode } from "@/components/pos/Cart
 import { previewLoyaltyDiscountCents } from "@/components/pos/LoyaltyRewardPicker";
 import PaymentDialog from "@/components/pos/PaymentDialog";
 import CashupDialog from "@/components/pos/CashupDialog";
+import CustomItemDialog from "@/components/pos/CustomItemDialog";
+import { customItemsPayload } from "@/lib/custom-items";
+import { emitCashPaymentCompleted, requestIncludesCash } from "@/lib/pos-events";
+import { useLocations } from "@/lib/location";
+import { useCurrentTill } from "@/lib/till";
 import CustomerReceipt, { printCustomerReceipt } from "@/components/CustomerReceipt";
 import ReceiptSendDialog from "@/components/pos/ReceiptSendDialog";
 import EmptyState from "@/components/EmptyState";
@@ -22,7 +27,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useAuth } from "@/lib/auth";
 import { useBrand } from "@/lib/brand-provider";
 import { RestaurantMark } from "@/components/RestaurantIdentity";
-import { ShoppingBag, Printer, Wallet, PartyPopper, Loader2, RefreshCw, MessageCircle, AlertTriangle } from "lucide-react";
+import { Plus, ShoppingBag, Printer, Wallet, PartyPopper, Loader2, RefreshCw, MessageCircle, AlertTriangle } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
 import { loadPosDraft, savePosDraft, clearPosDraft, type PosDraftSubmission } from "@/lib/pos-draft";
 import { useTouchField } from "@/hooks/useTouchField";
@@ -37,6 +42,7 @@ function newIdempotencyKey(): string {
 export default function Pos() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const { activeLocationId } = useLocations();
   // Restaurant identity for the header. Falls back to the saved business name
   // and finally to a neutral product name, so an unbranded tenant still gets a
   // deliberate header rather than an empty space.
@@ -54,6 +60,7 @@ export default function Pos() {
   const [optionsItem, setOptionsItem] = useState<MenuItemEntry | null>(null);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [cashupOpen, setCashupOpen] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [orderMode, setOrderMode] = useState<OrderMode>("PICKUP");
@@ -103,10 +110,7 @@ export default function Pos() {
     queryFn: () => apiClient.get<MenuItemEntry[]>("/v1/business/menu/items"),
   });
 
-  const { data: till, isFetched: tillFetched } = useQuery({
-    queryKey: ["till-current"],
-    queryFn: () => apiClient.get<TillSession | null>("/v1/business/pos/till/current"),
-  });
+  const { data: till, isFetched: tillFetched } = useCurrentTill();
   const tillOpen = !!till;
 
   // -- Paid-but-unconsumed Pay-by-Link recovery --------------------------
@@ -174,7 +178,8 @@ export default function Pos() {
     if (!draft) return;
 
     const activeItemIds = new Set(items.filter((i) => i.is_active).map((i) => i.id));
-    const validLines = draft.cart.filter((line) => activeItemIds.has(line.menuItemId));
+    // Custom lines are not catalogue items, so they are never "no longer on the menu".
+    const validLines = draft.cart.filter((line) => line.isCustom || activeItemIds.has(line.menuItemId));
     const droppedCount = draft.cart.length - validLines.length;
 
     setCart(validLines);
@@ -351,6 +356,12 @@ export default function Pos() {
     if (!isLandscapePOS) setMobileCartOpen(true);
   }
 
+  function handleAddCustomLine(line: CartLine) {
+    setCart((prev) => [...prev, line]);
+    setCustomOpen(false);
+    if (!isLandscapePOS) setMobileCartOpen(true);
+  }
+
   function updateQty(key: string, quantity: number) {
     setCart((prev) => prev.map((l) => (l.key === key ? { ...l, quantity } : l)));
   }
@@ -447,6 +458,13 @@ export default function Pos() {
     }
   }
 
+  // Hook for the printing/cash-drawer code (see lib/pos-events.ts). Fired
+  // only once the sale is definitely saved; nothing is kicked or printed here.
+  function notifyCashPayment(order: Order, body: POSOrderCreateRequest) {
+    if (!requestIncludesCash(body)) return;
+    emitCashPaymentCompleted({ orderId: order.id, locationId: order.location_id ?? activeLocationId ?? null });
+  }
+
   async function handleConfirmPayment(payload: POSCheckoutPaymentPayload) {
     setIsSubmitting(true);
     setErrorMessage(null);
@@ -463,7 +481,8 @@ export default function Pos() {
       // changes (see the effects above), but this guard is cheap insurance
       // against ever sending a redemption with no phone attached.
       loyalty_reward_id: loyaltyReward && customerPhone.trim() ? loyaltyReward.id : undefined,
-      items: cart.map((line) => ({
+      location_id: activeLocationId ?? undefined,
+      items: cart.filter((line) => !line.isCustom).map((line) => ({
         menu_item_id: line.menuItemId,
         quantity: line.quantity,
         selected_option_ids: line.selectedOptionIds,
@@ -471,6 +490,7 @@ export default function Pos() {
         removed_ingredient_ids: line.removedIngredientIds,
         special_instructions: line.specialInstructions,
       })),
+      ...(cart.some((l) => l.isCustom) ? { custom_items: customItemsPayload(cart) } : {}),
       // Exactly one of the two checkout payment shapes — see
       // PaymentDialog.tsx's "Split payment" entry point and
       // POSCheckoutPaymentPayload's docstring in src/types/index.ts.
@@ -492,6 +512,7 @@ export default function Pos() {
     try {
       const order = await apiClient.post<Order>("/v1/business/pos/orders", body);
       finishSuccessfulSale(order);
+      notifyCashPayment(order, body);
     } catch (err) {
       const apiErr = err as ApiFetchError;
       if (apiErr?.noResponse) {
@@ -533,6 +554,7 @@ export default function Pos() {
     try {
       const order = await apiClient.post<Order>("/v1/business/pos/orders", submissionState.payload);
       finishSuccessfulSale(order);
+      notifyCashPayment(order, submissionState.payload);
     } catch (err) {
       const apiErr = err as ApiFetchError;
       if (apiErr?.noResponse) {
@@ -717,6 +739,20 @@ export default function Pos() {
             {...searchTouch.fieldProps}
           />
         </div>
+
+        {posSettings?.custom_items_enabled === true && (
+          <div className="px-4 pb-3">
+            <button
+              type="button"
+              onClick={() => setCustomOpen(true)}
+              disabled={!tillOpen}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-full border-2 border-dashed border-primary px-4 text-sm font-semibold text-primary disabled:opacity-50"
+            >
+              <Plus className="h-4 w-4" />
+              Add Custom Item
+            </button>
+          </div>
+        )}
 
         {categories.length > 0 && (
           <div className="flex gap-2 overflow-x-auto px-4 pb-3">
@@ -1175,6 +1211,13 @@ export default function Pos() {
       </Dialog>
 
       <CashupDialog open={cashupOpen} onClose={() => setCashupOpen(false)} />
+
+      <CustomItemDialog
+        open={customOpen}
+        maxUnitPriceCents={posSettings?.max_custom_unit_price_cents}
+        onClose={() => setCustomOpen(false)}
+        onAdd={handleAddCustomLine}
+      />
 
       <ItemOptionsDialog item={optionsItem} onClose={() => setOptionsItem(null)} onAdd={handleAddFromDialog} />
 

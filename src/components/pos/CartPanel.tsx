@@ -112,11 +112,22 @@ export default function CartPanel({
                 <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-3">
-                    <p className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{line.name}</p>
+                    <p className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+                      {line.name}
+                      {line.isCustom && (
+                        <span className="ml-2 rounded bg-secondary px-1.5 py-0.5 align-middle text-[10px] font-semibold uppercase text-muted-foreground">Custom</span>
+                      )}
+                    </p>
                     <p className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
                       {formatCurrency(lineTotalCents(line))}
                     </p>
                   </div>
+                  {line.isCustom && line.customDescription && (
+                    <p className="text-xs text-muted-foreground">{line.customDescription}</p>
+                  )}
+                  {line.isCustom && line.prepInstructions && (
+                    <p className="text-xs italic text-muted-foreground">Prep: {line.prepInstructions}</p>
+                  )}
                   {line.selectedOptionsDisplay.map((o) => (
                     <p key={o.groupName} className="text-xs text-muted-foreground">{o.optionName}</p>
                   ))}

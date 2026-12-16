@@ -1,10 +1,11 @@
-import { useRef, useEffect, useCallback } from "react";
+import { useRef, useEffect, useCallback, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient, createSSEConnection } from "@/lib/api";
 import type { Order, PaginatedResponse } from "@/types";
 import OrderCard from "@/components/OrderCard";
 import EmptyState from "@/components/EmptyState";
 import { ShoppingBag } from "lucide-react";
+import { useLocations, filterOrdersByLocation } from "@/lib/location";
 import { subscribeToPush } from "@/lib/push-notifications";
 
 function playNewOrderAlert(): void {
@@ -60,7 +61,9 @@ export default function LiveOrders() {
     refetchInterval: 15000,
   });
 
-  const orders = ordersRes?.data ?? [];
+  const { hasLocations, activeLocationId, canViewAll, activeLocation } = useLocations();
+  const [showAllLocations, setShowAllLocations] = useState(false);
+  const orders = filterOrdersByLocation(ordersRes?.data ?? [], activeLocationId, showAllLocations);
 
   // Request push notification permission and register subscription on first load.
   useEffect(() => {
@@ -142,6 +145,12 @@ export default function LiveOrders() {
       </header>
 
       <div className="mx-auto max-w-lg px-4 py-4">
+        {hasLocations && canViewAll && activeLocationId && (
+          <label className="mb-3 flex items-center gap-2 text-sm text-foreground">
+            <input type="checkbox" checked={showAllLocations} onChange={(e) => setShowAllLocations(e.target.checked)} />
+            All locations{!showAllLocations && activeLocation ? ` (showing ${activeLocation.name})` : ""}
+          </label>
+        )}
         {orders.length === 0 ? (
           <EmptyState
             icon={ShoppingBag}

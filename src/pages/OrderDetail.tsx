@@ -299,7 +299,13 @@ export default function OrderDetail() {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-foreground">
                       {item.quantity}x {item.name_snapshot}
+                      {item.is_custom && (
+                        <span className="ml-2 rounded bg-secondary px-1.5 py-0.5 align-middle text-[10px] font-semibold uppercase text-muted-foreground">Custom</span>
+                      )}
                     </p>
+                    {item.is_custom && item.custom_description && (
+                      <p className="text-xs text-muted-foreground">{item.custom_description}</p>
+                    )}
                     {item.add_ons_snapshot?.map((ao) => (
                       <p key={ao.name} className="text-xs text-muted-foreground">
                         ✦ {ao.name} +{formatCurrency(ao.price_cents * (ao.quantity ?? 1))}
@@ -314,7 +320,9 @@ export default function OrderDetail() {
                       <p key={ing.id} className="text-xs font-medium text-destructive">No {ing.name}</p>
                     ))}
                     {item.special_instructions && (
-                      <p className="text-xs italic text-muted-foreground">Note: {item.special_instructions}</p>
+                      <p className="text-xs italic text-muted-foreground">
+                        {item.is_custom ? "Prep" : "Note"}: {item.special_instructions}
+                      </p>
                     )}
                   </div>
                   <span className="text-sm font-medium text-foreground">

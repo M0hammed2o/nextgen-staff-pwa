@@ -308,3 +308,8 @@ body.touch-keyboard-open {
     --dialog-scroll-padding-bottom: 0.5rem;
   }
 }
+
+/* Multi-location: keep sticky page headers below the location banner (h-9 = 2.25rem). */
+body.has-location-banner header.sticky {
+  top: 2.25rem;
+}

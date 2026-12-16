@@ -1,4 +1,5 @@
 import { getStoredTokens, storeTokens, clearTokens } from "./token-storage";
+import { getActiveLocationHeader } from "./location-store";
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "https://api.nextgenintelligence.co.za";
 
@@ -126,6 +127,14 @@ export async function apiFetch<T>(
     headers["Authorization"] = `Bearer ${tokens.access_token}`;
   }
 
+  // Multi-location POS: once a location is chosen, EVERY request carries it
+  // (a caller may still override explicitly via options.headers). Absent for
+  // single-location tenants and for an owner/manager viewing "All".
+  const activeLocation = getActiveLocationHeader();
+  if (activeLocation && !("X-Location-Id" in headers)) {
+    headers["X-Location-Id"] = activeLocation;
+  }
+
   let res = await timedFetch(`${BASE_URL}${path}`, { ...requestInit, headers }, timeoutMs);
 
   if (res.status === 401 && tokens?.refresh_token) {
@@ -158,6 +167,11 @@ export async function apiFetch<T>(
       // Backend returns { error: { code, message, details } } — parse nested format
       message = body?.error?.message || body?.detail || body?.message || message;
       code = typeof body?.error?.code === "string" ? body.error.code : undefined;
+      if (code === "LOCATION_MISMATCH") {
+        // A STAFF user touched another location's order. Say so plainly.
+        const where = body?.error?.details?.location_name;
+        message = `This order belongs to ${typeof where === "string" && where ? where : "another location"}. Ask a manager.`;
+      }
       console.error(`API ${res.status}:`, body?.error || body);
     } catch (parseError) {
       // Response body is not JSON (e.g. empty 500 from a proxy). Log for Sentry.
