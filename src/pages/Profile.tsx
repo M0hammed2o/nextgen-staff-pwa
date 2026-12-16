@@ -118,6 +118,13 @@ export default function Profile() {
         )}
 
         <button
+          onClick={() => navigate("/printer-test")}
+          className="flex h-14 w-full items-center justify-center rounded-lg border border-border text-sm font-semibold"
+        >
+          Printer, cash drawer & install app
+        </button>
+
+        <button
           onClick={handleLogout}
           className="flex h-14 w-full items-center justify-center rounded-lg bg-destructive text-sm font-semibold text-destructive-foreground transition-colors"
         >

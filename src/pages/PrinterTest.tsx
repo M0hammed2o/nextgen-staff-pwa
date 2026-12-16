@@ -1,0 +1,195 @@
+/**
+ * Printer & cash drawer test screen (/printer-test). Reusable for every POS
+ * tenant. Nothing here creates a sale or touches an order: the documents are
+ * local samples marked "PRINTER TEST - NOT A SALE".
+ *
+ *  - choose this register's printer profile (58/80 mm, browser or ESC/POS via
+ *    the local print bridge, cutter, drawer pin)
+ *  - set up / check the local print bridge (token stays on this device)
+ *  - print a sample receipt (with a custom item line), a long kitchen ticket,
+ *    and one ticket per drink
+ *  - drawer test, behind a confirmation, audited through the core endpoint
+ *  - install the app (PWA)
+ */
+import { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "@/lib/auth";
+import CustomerReceipt from "@/components/CustomerReceipt";
+import { KitchenTicketsDocument } from "@/components/KitchenTickets";
+import { BUILTIN_PROFILES, loadProfile, saveProfile, type PrinterProfile, type ProfileScope } from "@/lib/pos-printing/profiles";
+import { encodeTicket, renderTicketText, type TicketLine } from "@/lib/pos-printing/esc-pos";
+import { kitchenTicketToLines, receiptToLines, sampleDrinkTickets, sampleLongKitchenTicket, sampleReceipt } from "@/lib/pos-printing/documents";
+import { DEFAULT_BRIDGE_URL, loadBridgeConfig, PrintBridgeClient, saveBridgeConfig } from "@/lib/pos-printing/bridge-client";
+import { DrawerController } from "@/lib/pos-printing/drawer";
+import { JobDedupe } from "@/lib/pos-printing/job-dedupe";
+import { getPrinterProfileSource } from "@/lib/pos-printing/pos-hooks";
+import { usePwaInstall } from "@/lib/pwa-install";
+
+type Sample = "receipt" | "kitchen" | "drinks";
+
+export default function PrinterTest() {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const scope: ProfileScope = useMemo(() => ({ businessId: user?.business_id ?? "unknown", locationId: null, registerId: null }), [user?.business_id]);
+  const [profile, setProfile] = useState<PrinterProfile>(() => getPrinterProfileSource()?.profileFor(scope) ?? loadProfile(scope));
+  const [bridgeUrl, setBridgeUrl] = useState(() => loadBridgeConfig()?.url ?? DEFAULT_BRIDGE_URL);
+  const [token, setToken] = useState("");
+  const [status, setStatus] = useState<string>("");
+  const [browserDoc, setBrowserDoc] = useState<Sample | null>(null);
+  const [preview, setPreview] = useState<string[]>([]);
+  const pwa = usePwaInstall();
+
+  const bridge = () => new PrintBridgeClient(loadBridgeConfig());
+  const width = profile.paperWidthMm;
+
+  const linesFor = (s: Sample): TicketLine[][] =>
+    s === "receipt"
+      ? [receiptToLines(sampleReceipt(width, 30))]
+      : s === "kitchen"
+        ? [kitchenTicketToLines(sampleLongKitchenTicket(25), { businessName: "Printer test" })]
+        : sampleDrinkTickets(3).map((t) => kitchenTicketToLines(t, { businessName: "Printer test" }));
+
+  async function printSample(s: Sample) {
+    const docs = linesFor(s);
+    setPreview(docs.flatMap((d, i) => [...(i ? ["", "-------- next ticket --------", ""] : []), ...renderTicketText(d, profile.charsPerLine)]));
+    if (profile.protocol === "browser-none") {
+      setBrowserDoc(s);
+      // Let React mount the print document, then open the print dialog.
+      setTimeout(() => {
+        window.print();
+        setBrowserDoc(null);
+      }, 300);
+      setStatus("Sent to the browser print dialog. Pick the receipt printer and its roll paper size, margins none.");
+      return;
+    }
+    const b = bridge();
+    if (!b.configured) {
+      setStatus("Set up the print bridge first (below).");
+      return;
+    }
+    const dedupe = new JobDedupe();
+    const run = Date.now();
+    const results: string[] = [];
+    for (let i = 0; i < docs.length; i++) {
+      const jobId = `test:${s}:${run}:${i}`;
+      if (!dedupe.claim(jobId)) continue;
+      const r = await b.print(jobId, profile.bridgePrinter, encodeTicket(docs[i], profile));
+      if (!r.ok) dedupe.release(jobId);
+      results.push(r.ok ? "printed" : (r as { message: string }).message);
+    }
+    setStatus(`${s}: ${results.join(" / ")}`);
+  }
+
+  async function drawerTest() {
+    if (!window.confirm("Open the cash drawer now? This is recorded against your name, location and time.")) return;
+    const c = new DrawerController(() => profile, bridge(), new JobDedupe(), (n) => setStatus(n.message));
+    const r = await c.manualOpen("Printer test screen: drawer test", scope.locationId, scope.registerId, crypto.randomUUID());
+    setStatus(
+      r.status === "opened" ? "Drawer pulse sent." :
+      r.status === "skipped" ? "This profile has no cash drawer (a browser profile can never open a drawer)." :
+      r.status === "refused" || r.status === "pending" ? r.message : "Already sent.",
+    );
+  }
+
+  async function checkBridge() {
+    try {
+      if (token) saveBridgeConfig({ url: bridgeUrl, token });
+    } catch (e) {
+      setStatus((e as Error).message);
+      return;
+    }
+    const h = await bridge().health();
+    setToken("");
+    setStatus(h.ok ? `Print bridge OK. Printers: ${h.profiles.join(", ") || "none configured"}` : "Print bridge not reachable (is it running on this computer, and is the token at least 16 characters?)");
+  }
+
+  const box = "rounded-xl border border-border bg-card p-4 space-y-3";
+  const btn = "h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50";
+  const btn2 = "h-11 rounded-lg border border-border px-4 text-sm font-semibold";
+
+  return (
+    <div className="min-h-app bg-background pb-nav">
+      <div className="mx-auto max-w-2xl space-y-4 p-4">
+        <div className="flex items-center justify-between">
+          <h1 className="text-xl font-bold">Printer & cash drawer test</h1>
+          <button className={btn2} onClick={() => navigate(-1)}>Back</button>
+        </div>
+
+        <section className={box}>
+          <h2 className="font-semibold">Printer profile (this register)</h2>
+          <select
+            aria-label="Printer profile"
+            className="h-11 w-full rounded-lg border border-border bg-background px-2"
+            value={profile.id}
+            onChange={(e) => {
+              const p = BUILTIN_PROFILES.find((x) => x.id === e.target.value)!;
+              setProfile(p);
+              saveProfile(scope, p);
+            }}
+          >
+            {BUILTIN_PROFILES.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          {profile.protocol === "escpos" && (
+            <div className="flex flex-wrap gap-4 text-sm">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={profile.cutter} onChange={(e) => { const p = { ...profile, cutter: e.target.checked }; setProfile(p); saveProfile(scope, p); }} /> Printer has a cutter</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={profile.drawer.enabled} onChange={(e) => { const p = { ...profile, drawer: { ...profile.drawer, enabled: e.target.checked } }; setProfile(p); saveProfile(scope, p); }} /> Cash drawer on this printer</label>
+              <label className="flex items-center gap-2">Drawer pin
+                <select aria-label="Drawer pin" className="rounded border border-border bg-background" value={profile.drawer.pin} onChange={(e) => { const p = { ...profile, drawer: { ...profile.drawer, pin: e.target.value === "5" ? 5 as const : 2 as const } }; setProfile(p); saveProfile(scope, p); }}>
+                  <option value="2">2</option><option value="5">5</option>
+                </select>
+              </label>
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {profile.paperWidthMm} mm roll: {profile.dotsPerLine} dots, {profile.charsPerLine} characters per line.{" "}
+            {profile.protocol === "browser-none"
+              ? "Browser printing goes through the Windows/macOS printer driver. A browser cannot open a cash drawer; use an ESC/POS profile with the print bridge, or the driver's own 'open drawer' option."
+              : "ESC/POS through the local print bridge on this computer."}
+          </p>
+        </section>
+
+        {profile.protocol === "escpos" && (
+          <section className={box}>
+            <h2 className="font-semibold">Local print bridge</h2>
+            <input aria-label="Bridge address" className="h-11 w-full rounded-lg border border-border bg-background px-2" value={bridgeUrl} onChange={(e) => setBridgeUrl(e.target.value)} />
+            <input aria-label="Bridge token" type="password" autoComplete="off" placeholder="Token (only needed the first time)" className="h-11 w-full rounded-lg border border-border bg-background px-2" value={token} onChange={(e) => setToken(e.target.value)} />
+            <button className={btn2} onClick={checkBridge}>Save & check bridge</button>
+          </section>
+        )}
+
+        <section className={box}>
+          <h2 className="font-semibold">Test prints</h2>
+          <div className="flex flex-wrap gap-2">
+            <button className={btn} onClick={() => printSample("receipt")}>Sample receipt</button>
+            <button className={btn} onClick={() => printSample("kitchen")}>Long kitchen ticket</button>
+            <button className={btn} onClick={() => printSample("drinks")}>Drink tickets (3)</button>
+            <button className={btn2} onClick={drawerTest}>Open cash drawer (test)</button>
+          </div>
+          {status && <p role="status" className="text-sm">{status}</p>}
+          {preview.length > 0 && (
+            <pre data-testid="ticket-preview" className="max-h-80 overflow-auto rounded bg-white p-2 font-mono text-[11px] text-black" style={{ width: `${profile.charsPerLine + 2}ch` }}>{preview.join("\n")}</pre>
+          )}
+        </section>
+
+        <section className={box}>
+          <h2 className="font-semibold">Install NextGen POS</h2>
+          {pwa.installed ? (
+            <p className="text-sm">Installed: running as an app.</p>
+          ) : pwa.canPrompt ? (
+            <button className={btn} onClick={() => void pwa.install()}>Install app</button>
+          ) : pwa.ios ? (
+            <p className="text-sm">On iPad: tap Share, then "Add to Home Screen".</p>
+          ) : (
+            <p className="text-sm">Use the browser menu: "Install NextGen POS" (Chrome/Edge).</p>
+          )}
+          <p className="text-xs text-muted-foreground">Installing gives an app window and offline start. It does not give the app USB access to the printer.</p>
+        </section>
+      </div>
+
+      {browserDoc === "receipt" && <CustomerReceipt document={sampleReceipt(width, 30)} />}
+      {browserDoc === "kitchen" && createPortal(<KitchenTicketsDocument tickets={[sampleLongKitchenTicket(25)]} paperWidthMm={width} businessName="Printer test" />, document.body)}
+      {browserDoc === "drinks" && createPortal(<KitchenTicketsDocument tickets={sampleDrinkTickets(3)} paperWidthMm={width} businessName="Printer test" />, document.body)}
+    </div>
+  );
+}

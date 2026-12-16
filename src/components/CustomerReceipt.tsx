@@ -1,4 +1,5 @@
 import type { ReceiptDocument } from "@/types/receipt";
+import { PRINT_PAGE_RULE, PRINT_WRAP_RULES, RECEIPT_FLOW_RULES, printableWidthMm } from "@/lib/print-layout";
 
 interface CustomerReceiptProps {
   document: ReceiptDocument;
@@ -33,6 +34,12 @@ export default function CustomerReceipt({ document: doc }: CustomerReceiptProps)
   // width the paper cannot physically hold.
   const widthMm = doc.paper_width_mm === 58 ? 58 : 80;
   const widthClass = widthMm === 58 ? "receipt-58" : "receipt-80";
+  // The printable width of the head, centred on the roll: 58 mm -> 48 mm
+  // (384 dots), 80 mm -> 72 mm (576 dots). (Until 2026-12-16 the 80 mm box was
+  // a full 80 mm wide at the left edge, wider than the 72 mm an 80 mm head
+  // prints, so its right edge could be clipped.)
+  const box = `margin: 0 auto; width: ${printableWidthMm(widthMm)}mm; max-width: 100%; padding: 4mm 1mm;`;
+  const screenBox = `width: ${printableWidthMm(widthMm)}mm; padding: 4mm 1mm;`;
 
   const vatRatePercent =
     totals.vat_rate_basis_points != null ? (totals.vat_rate_basis_points / 100).toFixed(2) : null;
@@ -43,14 +50,10 @@ export default function CustomerReceipt({ document: doc }: CustomerReceiptProps)
     <div className={`customer-receipt ${widthClass}`} data-paper-width-mm={widthMm}>
       <style>{`
         @media print {
-          @page { size: ${widthMm}mm auto; margin: 0; }
-          body * { visibility: hidden !important; }
-          .customer-receipt, .customer-receipt * { visibility: visible !important; }
+          ${PRINT_PAGE_RULE}
+          ${RECEIPT_FLOW_RULES}
           .customer-receipt {
-            position: fixed !important;
-            top: 0; left: 0;
-            width: ${widthMm}mm;
-            padding: 4mm;
+            ${box}
             font-family: 'Courier New', monospace;
             font-size: 12px;
             color: #000 !important;
@@ -60,8 +63,7 @@ export default function CustomerReceipt({ document: doc }: CustomerReceiptProps)
         }
         @media screen {
           .customer-receipt {
-            width: ${widthMm}mm;
-            padding: 4mm;
+            ${screenBox}
             font-family: 'Courier New', monospace;
             font-size: 12px;
             color: #000;

@@ -20,6 +20,7 @@ import CompletedOrders from "@/pages/CompletedOrders";
 import Stocktake from "@/pages/Stocktake";
 import Loyalty from "@/pages/Loyalty";
 import Profile from "@/pages/Profile";
+import PrinterTest from "./pages/PrinterTest";
 import NotFound from "@/pages/NotFound";
 
 const queryClient = new QueryClient({
@@ -112,6 +113,14 @@ const App = () => (
             element={
               <ProtectedRoute>
                 <Profile />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/printer-test"
+            element={
+              <ProtectedRoute>
+                <PrinterTest />
               </ProtectedRoute>
             }
           />
