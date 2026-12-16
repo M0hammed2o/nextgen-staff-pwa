@@ -9,6 +9,7 @@ import {
   loadStoredLocation,
   loadStoredRegister,
   setActiveLocationHeader,
+  setActiveRegisterHeader,
   storeLocation,
   storeRegister,
 } from "@/lib/location-store";
@@ -118,10 +119,14 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
   // render (idempotent) so a query that fires in the same commit already
   // carries the header.
   setActiveLocationHeader(activeLocationId);
+  setActiveRegisterHeader(activeLocationId ? registerName : null);
 
   // Never leak a location id across logout / business switch.
   useEffect(() => {
-    if (!isAuthenticated) setActiveLocationHeader(null);
+    if (!isAuthenticated) {
+      setActiveLocationHeader(null);
+      setActiveRegisterHeader(null);
+    }
   }, [isAuthenticated]);
 
   const refetchLocationScoped = useCallback(() => {

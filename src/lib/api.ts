@@ -1,5 +1,5 @@
 import { getStoredTokens, storeTokens, clearTokens } from "./token-storage";
-import { getActiveLocationHeader } from "./location-store";
+import { getActiveLocationHeader, getActiveRegisterHeader } from "./location-store";
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "https://api.nextgenintelligence.co.za";
 
@@ -133,6 +133,8 @@ export async function apiFetch<T>(
   const activeLocation = getActiveLocationHeader();
   if (activeLocation && !("X-Location-Id" in headers)) {
     headers["X-Location-Id"] = activeLocation;
+    const register = getActiveRegisterHeader();
+    if (register && !("X-Register-Name" in headers)) headers["X-Register-Name"] = register;
   }
 
   let res = await timedFetch(`${BASE_URL}${path}`, { ...requestInit, headers }, timeoutMs);

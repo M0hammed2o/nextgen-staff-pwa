@@ -24,6 +24,18 @@ export function getActiveLocationHeader(): string | null {
   return activeLocationId;
 }
 
+// Register name sent as X-Register-Name so the server attaches a sale to the
+// right drawer when one location has several registers open.
+let activeRegisterName: string | null = null;
+
+export function setActiveRegisterHeader(name: string | null): void {
+  activeRegisterName = name;
+}
+
+export function getActiveRegisterHeader(): string | null {
+  return activeRegisterName;
+}
+
 export function locationStorageKey(businessId: string): string {
   return `ng.pos.location.${businessId}`;
 }

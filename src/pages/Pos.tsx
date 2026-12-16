@@ -17,7 +17,7 @@ import PaymentDialog from "@/components/pos/PaymentDialog";
 import CashupDialog from "@/components/pos/CashupDialog";
 import CustomItemDialog from "@/components/pos/CustomItemDialog";
 import { customItemsPayload } from "@/lib/custom-items";
-import { emitCashPaymentCompleted, requestIncludesCash } from "@/lib/pos-events";
+import { cashEventFromOrder, emitCashPaymentCompleted, requestIncludesCash } from "@/lib/pos-events";
 import { useLocations } from "@/lib/location";
 import { useCurrentTill } from "@/lib/till";
 import CustomerReceipt, { printCustomerReceipt } from "@/components/CustomerReceipt";
@@ -462,7 +462,8 @@ export default function Pos() {
   // only once the sale is definitely saved; nothing is kicked or printed here.
   function notifyCashPayment(order: Order, body: POSOrderCreateRequest) {
     if (!requestIncludesCash(body)) return;
-    emitCashPaymentCompleted({ orderId: order.id, locationId: order.location_id ?? activeLocationId ?? null });
+    const event = cashEventFromOrder(order, activeLocationId ?? null);
+    if (event) emitCashPaymentCompleted(event);
   }
 
   async function handleConfirmPayment(payload: POSCheckoutPaymentPayload) {

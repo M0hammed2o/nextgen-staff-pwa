@@ -7,9 +7,56 @@
  * or kicks a drawer. A throwing listener never affects the sale or the other
  * listeners.
  */
+/**
+ * Same shape as the printing module's contract
+ * (feat/pos-printing-drawer-pwa: src/lib/pos-printing/pos-hooks.ts), so the
+ * two branches wire together without an adapter.
+ */
 export interface CashPaymentCompletedEvent {
+  /** Drawer idempotency key. The API exposes no allocation id, so this is
+   * `${orderId}:cash` - one cash event per server-confirmed order. */
+  paymentId: string;
   orderId: string;
+  method: string;
+  /** Cash portion of the sale (sale amount, not the amount tendered). */
+  amountCents: number;
   locationId: string | null;
+  /** The till session (register) the server attached the sale to. */
+  registerId: string | null;
+  /** Always true: only emitted after the server returned the saved order. */
+  serverConfirmed: boolean;
+}
+
+/** Build the event from a server-confirmed order; null when no cash was taken. */
+export function cashEventFromOrder(
+  order: {
+    id: string;
+    total_cents: number;
+    payment_method: string | null;
+    location_id?: string | null;
+    till_session_id?: string | null;
+    payment_allocations?: Array<{ payment_method: string; amount_cents: number }>;
+  },
+  fallbackLocationId: string | null,
+): CashPaymentCompletedEvent | null {
+  let amount = 0;
+  if (order.payment_allocations && order.payment_allocations.length > 0) {
+    amount = order.payment_allocations
+      .filter((a) => a.payment_method === "CASH")
+      .reduce((sum, a) => sum + a.amount_cents, 0);
+  } else if (order.payment_method === "CASH") {
+    amount = order.total_cents;
+  }
+  if (amount <= 0) return null;
+  return {
+    paymentId: `${order.id}:cash`,
+    orderId: order.id,
+    method: "CASH",
+    amountCents: amount,
+    locationId: order.location_id ?? fallbackLocationId ?? null,
+    registerId: order.till_session_id ?? null,
+    serverConfirmed: true,
+  };
 }
 
 type Listener = (e: CashPaymentCompletedEvent) => void;
