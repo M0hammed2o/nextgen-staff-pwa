@@ -3,7 +3,8 @@ import { Loader2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useLocations } from "@/lib/location";
 import { onRegisterRequired } from "@/lib/location-store";
-import { tillErrorMessage, useRegister } from "@/lib/till";
+import { tillErrorMessage, useOpenRegisters, useRegister } from "@/lib/till";
+import type { OpenRegister } from "@/types";
 import CashupDialog from "@/components/pos/CashupDialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,7 @@ export default function RegisterPrompt() {
   const { isAuthenticated } = useAuth();
   const { activeLocation, registerName, setRegisterName } = useLocations();
   const reg = useRegister();
+  const openRegs = useOpenRegisters(reg.enabled);
   const [forced, setForced] = useState(false);
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const [openForm, setOpenForm] = useState(false);
@@ -54,6 +56,17 @@ export default function RegisterPrompt() {
     });
   }
 
+  function joinListed(r: OpenRegister) {
+    setError(null);
+    reg.joinMutation.mutate(r.id, {
+      onSuccess: () => {
+        setRegisterName(r.register_name);
+        setForced(false);
+      },
+      onError: (e) => setError(tillErrorMessage(e, "Could not join the register")),
+    });
+  }
+
   function lookup() {
     setRegisterName(nameDraft);
     setError(null);
@@ -70,6 +83,23 @@ export default function RegisterPrompt() {
               you need an open register here before you can sell or record cash.
             </DialogDescription>
           </DialogHeader>
+
+          {(openRegs.data?.length ?? 0) > 0 && (
+            <div className="space-y-1.5" data-testid="open-registers">
+              <Label>Open registers here</Label>
+              {openRegs.data!.map((r) => (
+                <Button
+                  key={r.id}
+                  variant="secondary"
+                  className="w-full justify-start"
+                  onClick={() => joinListed(r)}
+                  disabled={reg.joinMutation.isPending}
+                >
+                  {joinLabel(r.register_name, r.opened_by_name)}
+                </Button>
+              ))}
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="prompt-register">Register name</Label>

@@ -5,7 +5,7 @@ import { useAuth } from "@/lib/auth";
 import { useLocations } from "@/lib/location";
 import { loadOpenedByMe } from "@/lib/location-store";
 import { formatCurrency } from "@/lib/utils";
-import type { TillOperator, TillSession } from "@/types";
+import type { OpenRegister, TillOperator, TillSession } from "@/types";
 
 /**
  * Current-till lookup shared by the till page and the cash-up dialog. For a
@@ -24,6 +24,21 @@ export function useCurrentTill(enabled = true) {
     queryKey: ["till-current", activeLocationId, activeLocationId ? registerName : null],
     queryFn: () => apiClient.get<TillSession | null>(tillCurrentPath(activeLocationId, registerName)),
     enabled,
+  });
+}
+
+export function openRegistersPath(locationId: string): string {
+  return `/v1/business/pos/till/open-registers?location_id=${encodeURIComponent(locationId)}`;
+}
+
+/** OPEN registers at the active location, so staff pick one to join instead of typing its name. */
+export function useOpenRegisters(enabled = true) {
+  const { activeLocationId } = useLocations();
+  return useQuery({
+    queryKey: ["till-open-registers", activeLocationId],
+    queryFn: () => apiClient.get<OpenRegister[]>(openRegistersPath(activeLocationId as string)),
+    enabled: enabled && !!activeLocationId,
+    retry: 0,
   });
 }
 
@@ -80,10 +95,13 @@ export function useRegister() {
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["till-current"] });
     queryClient.invalidateQueries({ queryKey: ["till-operators"] });
+    queryClient.invalidateQueries({ queryKey: ["till-open-registers"] });
   };
 
   const joinMutation = useMutation({
-    mutationFn: () => apiClient.post<TillOperator>(`/v1/business/pos/till/${till?.id}/join`, {}),
+    // Optional id: join a register picked from the open-registers list.
+    mutationFn: (sessionId?: string) =>
+      apiClient.post<TillOperator>(`/v1/business/pos/till/${sessionId ?? till?.id}/join`, {}),
     onSuccess: refresh,
   });
   const leaveMutation = useMutation({

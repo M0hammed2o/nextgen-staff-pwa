@@ -623,6 +623,17 @@ export interface TillSession {
   opened_by_name?: string | null;
 }
 
+// GET /pos/till/open-registers?location_id= (staff-visible, no drawer figures)
+export interface OpenRegister {
+  id: string;
+  register_name: string;
+  location_id: string | null;
+  location_name: string | null;
+  opened_by_user_id: string | null;
+  opened_by_name: string | null;
+  opened_at: string;
+}
+
 // POST /pos/till/{id}/join|leave, GET /pos/till/{id}/operators
 export interface TillOperator {
   id: string;
