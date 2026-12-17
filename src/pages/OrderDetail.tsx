@@ -18,6 +18,8 @@ import CustomerReceipt, { printCustomerReceipt } from "@/components/CustomerRece
 import ReceiptSendDialog from "@/components/pos/ReceiptSendDialog";
 import { useAuth } from "@/lib/auth";
 import ReversalPanel from "@/components/ReversalPanel";
+import ExternalRefundPanel from "@/components/ExternalRefundPanel";
+import { onlinePaymentBadge, ONLINE_BADGE_CLASS } from "@/lib/online-payment";
 import type { POSSettings } from "@/types";
 import { MessageCircle } from "lucide-react";
 
@@ -293,6 +295,12 @@ export default function OrderDetail() {
           onDone={handleUpdated}
         />
 
+        <ExternalRefundPanel
+          order={order}
+          role={user?.role ?? "STAFF"}
+          onDone={handleUpdated}
+        />
+
         {/* Customer & Order Info */}
         <div className="rounded-xl border border-border bg-card p-4 space-y-3">
           <div className="flex items-center justify-between">
@@ -336,6 +344,17 @@ export default function OrderDetail() {
               {order.payment_method ? `${order.payment_method} · ` : ""}{order.payment_status}
             </span>
           </div>
+          {onlinePaymentBadge(order) && (
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-muted-foreground">Online payment</span>
+              <span
+                data-testid="order-detail-online-payment"
+                className={cn("rounded-md px-2 py-0.5 text-xs font-medium", ONLINE_BADGE_CLASS[onlinePaymentBadge(order)!.tone])}
+              >
+                {onlinePaymentBadge(order)!.label}
+              </span>
+            </div>
+          )}
           {order.payment_method === "CASH" && order.cash_tendered_cents != null && (
             <div className="flex items-center justify-between">
               <span className="text-sm text-muted-foreground">Cash received / change</span>

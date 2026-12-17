@@ -62,7 +62,7 @@ export default function ReversalPanel({
     return (
       <div className="rounded-xl border border-border bg-card p-4">
         <p className="text-sm font-semibold text-foreground">
-          {order.payment_status === "VOIDED" ? "Sale voided" : "Refunded"}
+          {order.payment_status === "VOIDED" ? "Sale voided" : order.payment_status === "PARTIALLY_REFUNDED" ? "Partially refunded" : "Refunded"}
         </p>
         {order.refund_amount_cents ? (
           <p className="mt-1 text-sm text-muted-foreground">

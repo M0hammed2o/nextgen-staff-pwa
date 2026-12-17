@@ -96,8 +96,22 @@ export type PaymentStatus =
   | 'PARTIALLY_REFUNDED'
   | 'REFUNDED'
   | 'FAILED'
+  | 'CANCELLED'
+  | 'EXPIRED'
   | 'VOIDED'
   | 'CASH_ON_COLLECTION';
+
+/** Online (provider) payment on an order; null/absent for POS, cash and card-at-collection orders. */
+export interface OnlinePayment {
+  provider: string;
+  status: string;
+  reference: string | null;
+  provider_reference: string | null;
+  amount_cents: number;
+  flag_reason: string | null;
+  expires_at: string | null;
+  paid_at: string | null;
+}
 
 export type POSPaymentMethod = 'CASH' | 'CARD' | 'OTHER';
 
@@ -111,6 +125,7 @@ export interface Order {
   payment_method: string | null;
   payment_reference: string | null;
   payment_link_url: string | null;
+  online_payment?: OnlinePayment | null;
   paid_at: string | null;
   order_mode: string;
   table_number: string | null;
@@ -161,6 +176,7 @@ export interface Order {
 
 // Backend valid statuses
 export type OrderStatus =
+  | "PENDING_PAYMENT"
   | "PENDING_DELIVERY_FEE"
   | "FEE_SENT"
   | "NEW"

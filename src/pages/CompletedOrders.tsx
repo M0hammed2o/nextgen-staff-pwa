@@ -4,6 +4,7 @@ import { apiClient } from "@/lib/api";
 import type { Order, PaginatedResponse } from "@/types";
 import { useLocations, filterOrdersByLocation } from "@/lib/location";
 import OrderCard from "@/components/OrderCard";
+import { isPendingPayment } from "@/lib/online-payment";
 import EmptyState from "@/components/EmptyState";
 import { ClipboardCheck } from "lucide-react";
 
@@ -17,7 +18,11 @@ export default function CompletedOrders() {
 
   const { hasLocations, activeLocationId, canViewAll, activeLocation } = useLocations();
   const [showAllLocations, setShowAllLocations] = useState(false);
-  const orders = filterOrdersByLocation(ordersRes?.data ?? [], activeLocationId, showAllLocations);
+  const orders = filterOrdersByLocation(
+    (ordersRes?.data ?? []).filter((o) => !isPendingPayment(o)),
+    activeLocationId,
+    showAllLocations
+  );
 
   const filtered = search.trim()
     ? orders.filter(

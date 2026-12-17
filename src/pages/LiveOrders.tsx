@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient, createSSEConnection } from "@/lib/api";
 import type { Order, PaginatedResponse } from "@/types";
 import OrderCard from "@/components/OrderCard";
+import { isPendingPayment } from "@/lib/online-payment";
 import EmptyState from "@/components/EmptyState";
 import { ShoppingBag } from "lucide-react";
 import { useLocations, filterOrdersByLocation } from "@/lib/location";
@@ -63,7 +64,13 @@ export default function LiveOrders() {
 
   const { hasLocations, activeLocationId, canViewAll, activeLocation } = useLocations();
   const [showAllLocations, setShowAllLocations] = useState(false);
-  const orders = filterOrdersByLocation(ordersRes?.data ?? [], activeLocationId, showAllLocations);
+  // The backend never lists unpaid online orders as live; drop any defensively
+  // so one can never reach the kitchen board.
+  const orders = filterOrdersByLocation(
+    (ordersRes?.data ?? []).filter((o) => !isPendingPayment(o)),
+    activeLocationId,
+    showAllLocations
+  );
 
   // Request push notification permission and register subscription on first load.
   useEffect(() => {

@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import type { Order } from "@/types";
+import { onlinePaymentBadge, ONLINE_BADGE_CLASS } from "@/lib/online-payment";
 import { cn, formatCurrency, formatTime, timeAgo, getStatusColor } from "@/lib/utils";
 
 interface OrderCardProps {
@@ -82,11 +83,18 @@ export default function OrderCard({ order }: OrderCardProps) {
         </p>
       )}
 
-      {order.source === "WEB" && order.payment_status !== "PAID" && (
-        <p data-testid="web-order-payment" className="mt-2 text-xs font-semibold text-warning">
-          Not paid yet · pays at collection{order.payment_method ? ` (${order.payment_method === "CARD" ? "card" : "cash"})` : ""}
-        </p>
-      )}
+      {(() => {
+        const badge = onlinePaymentBadge(order);
+        if (!badge) return null;
+        return (
+          <p
+            data-testid={order.online_payment ? "online-payment-badge" : "web-order-payment"}
+            className={cn("mt-2 inline-flex rounded-md px-2 py-0.5 text-xs font-semibold", ONLINE_BADGE_CLASS[badge.tone])}
+          >
+            {badge.label}
+          </p>
+        );
+      })()}
 
       {order.special_instructions && (
         <div className="mt-2 rounded-md bg-warning/10 px-3 py-1.5">

@@ -24,6 +24,11 @@ interface StatusActionsProps {
  * terminal action instead of STATUS_FLOW listing all three unconditionally.
  */
 const STATUS_FLOW: Record<string, { label: string; next: OrderStatus; variant: string }[]> = {
+  // Online order awaiting the provider: not for the kitchen, never advanced.
+  // Cancel is the only action the backend allows.
+  PENDING_PAYMENT: [
+    { label: "Cancel", next: "CANCELLED", variant: "bg-destructive text-destructive-foreground" },
+  ],
   // Delivery fee states — no standard status buttons; DeliveryFeePanel handles the action
   PENDING_DELIVERY_FEE: [
     { label: "Cancel", next: "CANCELLED", variant: "bg-destructive text-destructive-foreground" },
