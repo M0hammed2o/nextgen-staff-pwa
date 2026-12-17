@@ -6,7 +6,8 @@ import { useAuth } from "@/lib/auth";
 import { isPosNotEnabledError } from "@/lib/pos-settings";
 import type { TillSession, TillOpenRequest, TillCloseRequest, CashMovement, CashMovementRequest, CashMovementKind } from "@/types";
 import { useLocations } from "@/lib/location";
-import { useCurrentTill } from "@/lib/till";
+import { tillErrorMessage, useCurrentTill } from "@/lib/till";
+import { rememberOpenedByMe } from "@/lib/location-store";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -120,7 +121,7 @@ export default function CashupDialog({ open, onClose }: Props) {
       toast({ title: vars.kind === "CASH_IN" ? "Cash in recorded" : "Cash out recorded", description: formatCurrency(vars.amount_cents) });
       resetSubForm();
     },
-    onError: (err) => setError((err as unknown as ApiFetchError)?.message ?? "Could not record the cash movement"),
+    onError: (err) => setError(tillErrorMessage(err, "Could not record the cash movement")),
   });
 
   const drawerMutation = useMutation({
@@ -129,13 +130,17 @@ export default function CashupDialog({ open, onClose }: Props) {
       toast({ title: "Drawer opening recorded" });
       resetSubForm();
     },
-    onError: (err) => setError((err as unknown as ApiFetchError)?.message ?? "Could not record the drawer opening"),
+    onError: (err) => setError(tillErrorMessage(err, "Could not record the drawer opening")),
   });
 
   const openMutation = useMutation({
     mutationFn: (body: TillOpenRequest) => apiClient.post<TillSession>("/v1/business/pos/till/open", body),
     onSuccess: (session) => {
+      // The opener has no operator row; remember this device opened it so the
+      // user is not asked to "join" their own register.
+      if (user?.business_id && session?.id) rememberOpenedByMe(user.business_id, session.id);
       queryClient.invalidateQueries({ queryKey: ["till-current"] });
+      queryClient.invalidateQueries({ queryKey: ["till-operators"] });
       setOpeningFloat("");
       setError(null);
       toast({
@@ -155,7 +160,7 @@ export default function CashupDialog({ open, onClose }: Props) {
       // despite Till being hidden from the nav (BottomNav.tsx) — show the
       // same honest, cashier-facing message Pos.tsx's own checkout error
       // paths show, rather than the backend's raw 409 text.
-      setError(isPosNotEnabledError(apiErr) ? "POS is not available for this restaurant" : apiErr?.message ?? "Could not open the till");
+      setError(isPosNotEnabledError(apiErr) ? "POS is not available for this restaurant" : tillErrorMessage(apiErr, "Could not open the till"));
     },
     onSettled: () => {
       openInFlightRef.current = false;
@@ -175,7 +180,7 @@ export default function CashupDialog({ open, onClose }: Props) {
     },
     onError: (err) => {
       const apiErr = err as unknown as ApiFetchError;
-      setError(isPosNotEnabledError(apiErr) ? "POS is not available for this restaurant" : apiErr?.message ?? "Could not close the till");
+      setError(isPosNotEnabledError(apiErr) ? "POS is not available for this restaurant" : tillErrorMessage(apiErr, "Could not close the till"));
     },
   });
 
@@ -287,7 +292,7 @@ export default function CashupDialog({ open, onClose }: Props) {
             )}
             <div className="space-y-1.5">
               <Label htmlFor="move-reason">Reason</Label>
-              <Input id="move-reason" value={moveReason} maxLength={200} onChange={(e) => setMoveReason(e.target.value)} placeholder={mode === "DRAWER" ? "e.g. Change for a customer" : "e.g. Float top-up"} />
+              <Input id="move-reason" required aria-required="true" value={moveReason} maxLength={200} onChange={(e) => setMoveReason(e.target.value)} placeholder={mode === "DRAWER" ? "e.g. Change for a customer" : "e.g. Float top-up"} />
             </div>
             <div className="flex gap-2">
               <Button variant="outline" className="flex-1" onClick={resetSubForm}>Back</Button>

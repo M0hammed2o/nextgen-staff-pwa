@@ -47,3 +47,30 @@ describe("X-Location-Id header injection", () => {
     });
   });
 });
+
+describe("register errors", () => {
+  it("409 REGISTER_REQUIRED raises the open/join event and a clear message", async () => {
+    const { onRegisterRequired } = await import("@/lib/location-store");
+    const seen = vi.fn();
+    const off = onRegisterRequired(seen);
+    mockFetch({ ok: false, status: 409, jsonBody: { error: { code: "REGISTER_REQUIRED", message: "x" } } });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(apiFetch("/v1/business/pos/orders", { method: "POST" })).rejects.toMatchObject({
+      status: 409,
+      code: "REGISTER_REQUIRED",
+      message: "Open or join a register before you do this.",
+    });
+    expect(seen).toHaveBeenCalledTimes(1);
+    off();
+  });
+
+  it("403 LOCATION_MISMATCH without a location name is a plain register message; 422 keeps details", async () => {
+    mockFetch({ ok: false, status: 403, jsonBody: { error: { code: "LOCATION_MISMATCH", message: "x" } } });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(apiFetch("/v1/business/pos/till/open", { method: "POST" })).rejects.toMatchObject({
+      message: expect.stringContaining("different location"),
+    });
+    mockFetch({ ok: false, status: 422, jsonBody: { error: { code: "CASH_OUT_LIMIT_EXCEEDED", message: "x", details: { limit_cents: 50000 } } } });
+    await expect(apiFetch("/x", { method: "POST" })).rejects.toMatchObject({ code: "CASH_OUT_LIMIT_EXCEEDED", details: { limit_cents: 50000 } });
+  });
+});

@@ -1,5 +1,5 @@
 import { getStoredTokens, storeTokens, clearTokens } from "./token-storage";
-import { getActiveLocationHeader, getActiveRegisterHeader } from "./location-store";
+import { getActiveLocationHeader, getActiveRegisterHeader, emitRegisterRequired } from "./location-store";
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "https://api.nextgenintelligence.co.za";
 
@@ -34,6 +34,8 @@ export interface ApiFetchError {
    * alone or on `message` text — see src/lib/loyalty.ts.
    */
   code?: string;
+  /** The backend's `error.details` object, when present (e.g. CASH_OUT_LIMIT_EXCEEDED's limit_cents). */
+  details?: Record<string, unknown>;
   noResponse?: boolean;
 }
 
@@ -164,15 +166,24 @@ export async function apiFetch<T>(
   if (!res.ok) {
     let message = "Request failed";
     let code: string | undefined;
+    let details: Record<string, unknown> | undefined;
     try {
       const body = await res.json();
       // Backend returns { error: { code, message, details } } — parse nested format
       message = body?.error?.message || body?.detail || body?.message || message;
       code = typeof body?.error?.code === "string" ? body.error.code : undefined;
+      const rawDetails = body?.error?.details;
+      details = rawDetails && typeof rawDetails === "object" && !Array.isArray(rawDetails) ? rawDetails : undefined;
       if (code === "LOCATION_MISMATCH") {
-        // A STAFF user touched another location's order. Say so plainly.
-        const where = body?.error?.details?.location_name;
-        message = `This order belongs to ${typeof where === "string" && where ? where : "another location"}. Ask a manager.`;
+        // A STAFF user touched another location's order or register. Say so plainly.
+        const where = details?.location_name;
+        message =
+          typeof where === "string" && where
+            ? `This order belongs to ${where}. Ask a manager.`
+            : "Your register is at a different location from this action. Open or join a register at this location, or ask a manager.";
+      } else if (code === "REGISTER_REQUIRED") {
+        message = "Open or join a register before you do this.";
+        emitRegisterRequired();
       }
       console.error(`API ${res.status}:`, body?.error || body);
     } catch (parseError) {
@@ -181,7 +192,7 @@ export async function apiFetch<T>(
     }
     // A response WAS received here (even if not `ok`) — this is a definite
     // rejection, never `noResponse`.
-    throw { message, status: res.status, code } as ApiFetchError;
+    throw { message, status: res.status, code, ...(details ? { details } : {}) } as ApiFetchError;
   }
 
   if (res.status === 204) return {} as T;

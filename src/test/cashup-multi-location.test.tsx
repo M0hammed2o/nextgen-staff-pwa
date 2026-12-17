@@ -119,4 +119,22 @@ describe("CashupDialog multi-location register flows", () => {
     expect(summary).toHaveTextContent("Custom item lines");
     expect(summary).toHaveTextContent("7");
   });
+  it("explains a CASH_OUT_LIMIT_EXCEEDED rejection with the limit", async () => {
+    setup(OPEN_TILL);
+    fireEvent.click(await screen.findByRole("button", { name: "Cash out" }));
+    fireEvent.change(screen.getByLabelText("Amount (R)"), { target: { value: "900" } });
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Supplier" } });
+    postMock.mockRejectedValue({ status: 422, code: "CASH_OUT_LIMIT_EXCEEDED", message: "raw", details: { limit_cents: 50000, amount_cents: 90000 } });
+    fireEvent.click(screen.getByRole("button", { name: "Record cash out" }));
+    expect(await screen.findByText(/limited to R\s?500/)).toBeInTheDocument();
+  });
+
+  it("refuses a whitespace-only reason for a drawer opening without calling the backend", async () => {
+    setup(OPEN_TILL);
+    fireEvent.click(await screen.findByRole("button", { name: "Drawer opened (no sale)" }));
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: "Record" }));
+    expect(await screen.findByText("Enter a reason")).toBeInTheDocument();
+    expect(postMock).not.toHaveBeenCalled();
+  });
 });

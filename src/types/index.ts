@@ -618,6 +618,20 @@ export interface TillSession {
   register_name?: string | null;
   notes?: string | null;
   closing_summary?: TillClosingSummary | null;
+  // Optional: not every backend build returns who opened the register.
+  opened_by_user_id?: string | null;
+  opened_by_name?: string | null;
+}
+
+// POST /pos/till/{id}/join|leave, GET /pos/till/{id}/operators
+export interface TillOperator {
+  id: string;
+  till_session_id: string;
+  location_id: string;
+  user_id: string;
+  user_name: string | null;
+  joined_at: string;
+  left_at: string | null;
 }
 
 export interface TillOpenRequest {

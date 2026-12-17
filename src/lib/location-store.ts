@@ -62,3 +62,42 @@ export function storeRegister(businessId: string, name: string): void {
   if (trimmed) safeSetItem(registerStorageKey(businessId), trimmed);
   else safeRemoveItem(registerStorageKey(businessId));
 }
+
+// A STAFF mutation with no open/joined register is `409 REGISTER_REQUIRED`.
+// api.ts raises this event (it cannot import React) and a mounted prompt
+// offers open/join. Same no-import pattern as the active-location header.
+type Listener = () => void;
+const registerRequiredListeners = new Set<Listener>();
+
+export function onRegisterRequired(fn: Listener): () => void {
+  registerRequiredListeners.add(fn);
+  return () => {
+    registerRequiredListeners.delete(fn);
+  };
+}
+
+export function emitRegisterRequired(): void {
+  registerRequiredListeners.forEach((fn) => fn());
+}
+
+// Registers this device opened itself (the session response may not say who
+// opened it, and an opener has no operator row -- they are authorised by having
+// opened it, so they must not be asked to "join" their own register).
+export function openedByMeKey(businessId: string): string {
+  return `ng.pos.opened.${businessId}`;
+}
+
+export function loadOpenedByMe(businessId: string): string[] {
+  try {
+    const raw = safeGetItem(openedByMeKey(businessId));
+    const v = raw ? JSON.parse(raw) : [];
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberOpenedByMe(businessId: string, tillId: string): void {
+  const next = [tillId, ...loadOpenedByMe(businessId).filter((x) => x !== tillId)].slice(0, 20);
+  safeSetItem(openedByMeKey(businessId), JSON.stringify(next));
+}
