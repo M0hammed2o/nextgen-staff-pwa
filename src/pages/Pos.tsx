@@ -32,12 +32,17 @@ import { buildKitchenTicketRules, shouldAutoPrintKitchenTickets } from "@/lib/ki
 import { enqueuePrint } from "@/lib/printQueue";
 import { useBrand } from "@/lib/brand-provider";
 import { RestaurantMark } from "@/components/RestaurantIdentity";
-import { Plus, ShoppingBag, Printer, Wallet, Inbox, PartyPopper, Loader2, RefreshCw, MessageCircle, AlertTriangle } from "lucide-react";
+import { Plus, ShoppingBag, Printer, Wallet, Inbox, PartyPopper, Loader2, RefreshCw, MessageCircle, AlertTriangle, Monitor } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
 import { loadPosDraft, savePosDraft, clearPosDraft, type PosDraftSubmission } from "@/lib/pos-draft";
 import { useTouchField } from "@/hooks/useTouchField";
 import { useTouchKeyboardContext, useTouchKeyboardSpacerStyle } from "@/lib/touch-keyboard";
 import { useIsLandscapePOS } from "@/hooks/useIsLandscapePOS";
+import { useCfdSettings } from "@/lib/customer-display/useCfdSettings";
+import { useCfdPublisher, usePaidHold } from "@/lib/customer-display/publisher";
+import { buildIdleImages, buildPaidView, buildTransactionView } from "@/lib/customer-display/build";
+import { isCustomerDisplayOpen, openCustomerDisplay } from "@/lib/customer-display/open";
+import type { CfdPayment } from "@/lib/customer-display/types";
 
 function newIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
@@ -51,7 +56,7 @@ export default function Pos() {
   // Restaurant identity for the header. Falls back to the saved business name
   // and finally to a neutral product name, so an unbranded tenant still gets a
   // deliberate header rather than an empty space.
-  const { displayName, branchName } = useBrand();
+  const { displayName, branchName, logoUrl: brandLogoUrl } = useBrand();
   const brandName = displayName?.trim() || user?.business_name || "NextGen Restaurant OS";
   const { close: closeTouchKeyboard, active: touchKeyboardActive } = useTouchKeyboardContext();
   // Persistent side-cart (landscape POS terminals) vs mobile-style full-width
@@ -417,6 +422,37 @@ export default function Pos() {
   const deliveryFeeCents = orderMode === "DELIVERY" ? (posSettings?.delivery_fee_cents ?? 0) : 0;
   const estimatedTotalCents = Math.max(0, subtotalCents - discountCents - loyaltyDiscountPreviewCents) + deliveryFeeCents;
 
+  // ── Customer-facing display (device-local, default OFF) ──────────────────
+  // Read-only feed to a second window over a location-scoped BroadcastChannel
+  // (lib/customer-display). Nothing here touches order, payment, pricing or
+  // drawer behaviour: it only mirrors values computed above.
+  const cfd = useCfdSettings();
+  const [cfdPayment, setCfdPayment] = useState<CfdPayment | null>(null);
+  const [cfdBlocked, setCfdBlocked] = useState(false);
+  const { paid: cfdPaid, showPaid: showCfdPaid, clearPaid: clearCfdPaid } = usePaidHold();
+  useEffect(() => {
+    // A new basket replaces the confirmation straight away.
+    if (cart.length > 0) clearCfdPaid();
+  }, [cart.length, clearCfdPaid]);
+  useCfdPublisher({
+    enabled: cfd.settings.enabled,
+    locationId: cfd.locationId,
+    branding: { name: brandName, branchName: branchName ?? null, logoUrl: brandLogoUrl ?? null },
+    idle: { images: buildIdleImages(items), onlineUrl: cfd.onlineUrl },
+    view:
+      cfdPaid ??
+      buildTransactionView({
+        cart, items, subtotalCents, discountCents, loyaltyDiscountCents: loyaltyDiscountPreviewCents,
+        deliveryFeeCents, totalCents: estimatedTotalCents, payment: paymentOpen ? cfdPayment : null,
+      }),
+  });
+  // Auto-open on entering the till; browsers may block a popup that no click
+  // asked for, in which case the header button stays available.
+  useEffect(() => {
+    if (!cfd.settings.enabled || isCustomerDisplayOpen()) return;
+    setCfdBlocked(!openCustomerDisplay(cfd.locationId));
+  }, [cfd.settings.enabled, cfd.locationId]);
+
   // Manual "Open Cash Drawer": audited server-side first (POST
   // /pos/drawer-events), pulse only after the audit succeeds. Shown only when
   // the active profile is ESC/POS with a drawer (a browser profile cannot open one).
@@ -490,6 +526,7 @@ export default function Pos() {
     setPaymentOpen(false);
     setMobileCartOpen(false);
     setLastOrder(order);
+    if (cfd.settings.enabled) showCfdPaid(buildPaidView(order));
     setReceiptChoice(null);
     setWhatsappDialogOpen(false);
     resetForNextSale();
@@ -773,6 +810,17 @@ export default function Pos() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+          {cfd.settings.enabled && (
+            <button
+              onClick={() => setCfdBlocked(!openCustomerDisplay(cfd.locationId))}
+              className="flex h-10 items-center gap-1.5 rounded-full bg-secondary px-4 text-sm font-semibold text-foreground active:bg-muted"
+              aria-label="Open customer display"
+              data-testid="open-customer-display"
+            >
+              <Monitor className="h-5 w-5" />
+              <span className="hidden sm:inline">Customer display</span>
+            </button>
+          )}
           {tillOpen && drawerAvailable && (
             <button
               onClick={() => void handleOpenDrawer()}
@@ -805,6 +853,11 @@ export default function Pos() {
           </div>
         </div>
 
+        {cfd.settings.enabled && cfdBlocked && (
+          <p role="status" className="px-4 pb-2 text-xs text-warning">
+            The customer display window was blocked by the browser. Tap "Customer display" to open it.
+          </p>
+        )}
         {drawerNotice && (
           <p role="status" className="px-4 pb-2 text-xs text-muted-foreground">{drawerNotice}</p>
         )}
@@ -1326,6 +1379,7 @@ export default function Pos() {
         }
         customerPhone={customerPhone}
         resumePaymentIntent={resumeIntent}
+        onLiveState={cfd.settings.enabled ? setCfdPayment : undefined}
       />
 
       {lastOrder && (

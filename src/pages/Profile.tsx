@@ -5,6 +5,7 @@ import { apiClient } from "@/lib/api";
 import type { WhatsAppStatus } from "@/types";
 import InputModeToggle from "@/components/InputModeToggle";
 import logo from "@/assets/logo.jpeg";
+import CfdSettingsCard from "@/components/customer-display/CfdSettingsCard";
 
 export default function Profile() {
   const { user, logout } = useAuth();
@@ -85,6 +86,8 @@ export default function Profile() {
         <div className="rounded-xl border border-border bg-card p-4">
           <InputModeToggle />
         </div>
+
+        <CfdSettingsCard />
 
         {status && (
           <div className="rounded-xl border border-border bg-card p-4 space-y-3">

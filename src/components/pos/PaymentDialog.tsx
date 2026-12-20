@@ -127,6 +127,13 @@ interface Props {
    * ahead of the normal send-a-new-link form.
    */
   resumePaymentIntent?: PaymentIntent | null;
+  /**
+   * Read-only feed for the customer-facing display: what the cashier is
+   * currently doing (method / cash received / change) using the figures this
+   * dialog already computes. Null when the dialog is closed. Never changes
+   * payment behaviour.
+   */
+  onLiveState?: (state: { methodLabel: string | null; cashReceivedCents: number | null; changeDueCents: number | null } | null) => void;
 }
 
 type Step =
@@ -143,7 +150,7 @@ type Step =
 
 export default function PaymentDialog({
   open, onClose, totalCents, posSettings, onConfirm, isSubmitting, errorMessage, loyaltyRewardPreview = null,
-  customerPhone = null, resumePaymentIntent = null,
+  customerPhone = null, resumePaymentIntent = null, onLiveState,
 }: Props) {
   const [step, setStep] = useState<Step>("method");
   const [cashInput, setCashInput] = useState("");
@@ -217,6 +224,28 @@ export default function PaymentDialog({
   const cashTenderedCents = Math.round((parseFloat(cashInput || "0") || 0) * 100);
   const changeDueCents = cashTenderedCents - totalCents;
   const canConfirmCash = cashTenderedCents >= totalCents;
+
+  // Customer-display feed (see the onLiveState prop). Display only.
+  useEffect(() => {
+    if (!onLiveState) return;
+    if (!open) {
+      onLiveState(null);
+    } else if (step === "cash") {
+      onLiveState({
+        methodLabel: "Cash",
+        cashReceivedCents: cashTenderedCents > 0 ? cashTenderedCents : null,
+        changeDueCents: cashTenderedCents > 0 && canConfirmCash ? changeDueCents : null,
+      });
+    } else if (step === "card") {
+      onLiveState({ methodLabel: "Card", cashReceivedCents: null, changeDueCents: null });
+    } else if (step === "other") {
+      onLiveState({ methodLabel: "Other", cashReceivedCents: null, changeDueCents: null });
+    } else if (step.startsWith("split")) {
+      onLiveState({ methodLabel: "Split payment", cashReceivedCents: null, changeDueCents: null });
+    } else {
+      onLiveState({ methodLabel: null, cashReceivedCents: null, changeDueCents: null });
+    }
+  }, [open, step, cashTenderedCents, canConfirmCash, changeDueCents, onLiveState]);
 
   const quickAmounts = suggestedTenderAmountsCents(totalCents);
 

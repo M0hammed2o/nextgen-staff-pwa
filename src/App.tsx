@@ -24,6 +24,8 @@ import Loyalty from "@/pages/Loyalty";
 import Profile from "@/pages/Profile";
 import PrinterTest from "./pages/PrinterTest";
 import NotFound from "@/pages/NotFound";
+import CustomerDisplay from "@/pages/CustomerDisplay";
+import HideOnCustomerDisplay from "@/components/customer-display/HideOnCustomerDisplay";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -47,9 +49,14 @@ const App = () => (
       <BrandSync />
       <BrowserRouter>
       <TouchKeyboardProvider>
-        <LocationBanner />
-        <RegisterPrompt />
-        <PosPrintingRuntime />
+        {/* The customer display is a read-only window: none of the staff chrome
+            (nav, banners, print/drawer runtime, keyboard) may exist in it. In
+            particular the print runtime must not run twice (two windows). */}
+        <HideOnCustomerDisplay>
+          <LocationBanner />
+          <RegisterPrompt />
+          <PosPrintingRuntime />
+        </HideOnCustomerDisplay>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route
@@ -128,11 +135,14 @@ const App = () => (
               </ProtectedRoute>
             }
           />
+          <Route path="/customer-display" element={<CustomerDisplay />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
-        <BottomNav />
-        <TouchKeyboard />
-        <Toaster />
+        <HideOnCustomerDisplay>
+          <BottomNav />
+          <TouchKeyboard />
+          <Toaster />
+        </HideOnCustomerDisplay>
       </TouchKeyboardProvider>
       </BrowserRouter>
       </BrandProvider>
