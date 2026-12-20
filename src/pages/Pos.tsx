@@ -40,7 +40,7 @@ import { useTouchKeyboardContext, useTouchKeyboardSpacerStyle } from "@/lib/touc
 import { useIsLandscapePOS } from "@/hooks/useIsLandscapePOS";
 import { useCfdSettings } from "@/lib/customer-display/useCfdSettings";
 import { useCfdPublisher, usePaidHold } from "@/lib/customer-display/publisher";
-import { buildIdleImages, buildPaidView, buildTransactionView } from "@/lib/customer-display/build";
+import { buildPaidView, buildTransactionView } from "@/lib/customer-display/build";
 import { isCustomerDisplayOpen, openCustomerDisplay } from "@/lib/customer-display/open";
 import type { CfdPayment } from "@/lib/customer-display/types";
 
@@ -437,8 +437,8 @@ export default function Pos() {
   useCfdPublisher({
     enabled: cfd.settings.enabled,
     locationId: cfd.locationId,
-    branding: { name: brandName, branchName: branchName ?? null, logoUrl: brandLogoUrl ?? null },
-    idle: { images: buildIdleImages(items), onlineUrl: cfd.onlineUrl },
+    branding: { name: brandName, branchName: cfd.locationName ?? branchName ?? null, logoUrl: brandLogoUrl ?? null, accentColour: cfd.accentColour },
+    idle: { onlineUrl: cfd.onlineUrl },
     view:
       cfdPaid ??
       buildTransactionView({

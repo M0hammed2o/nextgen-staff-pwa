@@ -7,8 +7,6 @@ import type { CartLine, MenuItemEntry, Order } from "@/types";
 import { lineTotalCents } from "@/components/pos/CartPanel";
 import type { CfdBranding, CfdIdle, CfdLine, CfdPayment, CfdSnapshot, CfdView } from "./types";
 
-const MAX_IDLE_IMAGES = 24;
-
 export function paymentMethodLabel(method: string | null | undefined): string | null {
   if (!method) return null;
   switch (method.toUpperCase()) {
@@ -83,18 +81,6 @@ export function buildPaidView(order: Pick<Order, "order_number" | "total_cents" 
     cashReceivedCents: order.cash_tendered_cents ?? null,
     changeDueCents: change != null && change >= 0 ? change : null,
   };
-}
-
-export function buildIdleImages(items: MenuItemEntry[]): CfdIdle["images"] {
-  const seen = new Set<string>();
-  const out: CfdIdle["images"] = [];
-  for (const i of items) {
-    if (!i.is_active || !i.image_url || seen.has(i.image_url)) continue;
-    seen.add(i.image_url);
-    out.push({ url: i.image_url, name: i.name });
-    if (out.length >= MAX_IDLE_IMAGES) break;
-  }
-  return out;
 }
 
 export function buildSnapshot(args: {

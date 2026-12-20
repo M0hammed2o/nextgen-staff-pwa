@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { useLocations } from "@/lib/location";
+import { useBrand } from "@/lib/brand-provider";
 import {
-  effectiveOnlineUrl, loadCfdSettings, saveCfdSettings, suggestOnlineUrl, type CfdSettings,
+  effectiveOnlineUrl, loadCfdSettings, resolveAccent, saveCfdSettings, suggestOnlineUrl, type CfdSettings,
 } from "./settings";
 
 export function useCfdSettings() {
   const { user, savedBusiness } = useAuth();
   const { activeLocationId, activeLocation } = useLocations();
+  const brand = useBrand();
   const businessId = user?.business_id ?? null;
   const [settings, setSettings] = useState<CfdSettings>(() => loadCfdSettings(businessId, activeLocationId));
 
@@ -33,5 +35,8 @@ export function useCfdSettings() {
     suggestion,
     onlineUrl: effectiveOnlineUrl(settings, suggestion),
     locationId: activeLocationId,
+    locationName: activeLocation?.name ?? null,
+    accentColour: resolveAccent(settings, brand.primaryColour, savedBusiness?.business_code ?? null),
+   
   };
 }

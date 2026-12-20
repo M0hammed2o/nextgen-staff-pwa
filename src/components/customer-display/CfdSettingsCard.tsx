@@ -4,7 +4,7 @@ import { useState } from "react";
 
 /** Profile page card: turn the customer display on/off for THIS device and set its QR link. */
 export default function CfdSettingsCard() {
-  const { settings, update, suggestion, onlineUrl, locationId } = useCfdSettings();
+  const { settings, update, suggestion, onlineUrl, locationId, accentColour } = useCfdSettings();
   const [blocked, setBlocked] = useState(false);
   const urlValue = settings.onlineUrl ?? suggestion ?? "";
 
@@ -44,6 +44,29 @@ export default function CfdSettingsCard() {
             <p className="text-xs text-muted-foreground">Suggested for this location; edit it if it is not right.</p>
           )}
           {!onlineUrl && <p className="text-xs text-muted-foreground">No link: the idle screen shows no QR code.</p>}
+          <div className="flex items-center justify-between gap-3">
+            <label className="text-xs font-medium text-muted-foreground" htmlFor="cfd-accent">
+              Display colour
+              <span className="block font-normal">
+                {settings.accentColour ? "Set on this device." : "Using the restaurant's brand colour."}
+              </span>
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id="cfd-accent"
+                type="color"
+                value={accentColour ?? "#1c1c1c"}
+                onChange={(e) => update({ accentColour: e.target.value })}
+                className="h-11 w-14 rounded-lg border border-border bg-background"
+                data-testid="cfd-accent-input"
+              />
+              {settings.accentColour && (
+                <button type="button" onClick={() => update({ accentColour: null })} className="h-11 rounded-lg border border-border px-3 text-xs font-semibold">
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
           <button
             type="button"
             onClick={() => setBlocked(!openCustomerDisplay(locationId))}

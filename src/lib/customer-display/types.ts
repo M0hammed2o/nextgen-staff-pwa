@@ -8,11 +8,11 @@ export interface CfdBranding {
   name: string;
   branchName: string | null;
   logoUrl: string | null;
+  /** Resolved display colour (#rrggbb) or null for the neutral default. Not sensitive. */
+  accentColour?: string | null;
 }
 
 export interface CfdIdle {
-  /** Product pictures from the menu the till already loaded. */
-  images: { url: string; name: string }[];
   /** Online-ordering URL (also rendered as a QR code), if configured. */
   onlineUrl: string | null;
 }

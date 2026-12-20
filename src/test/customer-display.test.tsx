@@ -3,16 +3,16 @@ import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-libr
 import { MemoryRouter } from "react-router-dom";
 import type { CartLine, MenuItemEntry } from "@/types";
 import {
-  DEFAULT_CFD_SETTINGS, cfdSettingsKey, effectiveOnlineUrl, loadCfdSettings, saveCfdSettings, suggestOnlineUrl,
+  DEFAULT_CFD_SETTINGS, cfdSettingsKey, effectiveOnlineUrl, loadCfdSettings, normaliseHex, onAccent, resolveAccent, saveCfdSettings, suggestOnlineUrl,
 } from "@/lib/customer-display/settings";
 import { cfdChannelName, cfdScopeId, createCfdPublisher, subscribeCfd } from "@/lib/customer-display/channel";
-import { buildIdleImages, buildPaidView, buildSnapshot, buildTransactionView } from "@/lib/customer-display/build";
+import { buildPaidView, buildSnapshot, buildTransactionView } from "@/lib/customer-display/build";
 import { usePaidHold } from "@/lib/customer-display/publisher";
 import { CFD_PAID_HOLD_MS, type CfdSnapshot } from "@/lib/customer-display/types";
 import { qrMatrix } from "@/lib/customer-display/qr";
 import CustomerDisplay from "@/pages/CustomerDisplay";
 
-const BRAND = { name: "Ai-CHA", branchName: "Dubai Souk", logoUrl: null };
+const BRAND = { name: "Ai-CHA", branchName: "Dubai Souk", logoUrl: null as string | null, accentColour: "#D6020C" as string | null };
 
 function item(over: Partial<MenuItemEntry> & { id: string; name: string }): MenuItemEntry {
   return {
@@ -44,9 +44,9 @@ function txView(cart: CartLine[]) {
   });
 }
 
-function snap(scopeId: string, view: CfdSnapshot["view"], onlineUrl: string | null = null, seq = 1): CfdSnapshot {
+function snap(scopeId: string, view: CfdSnapshot["view"], onlineUrl: string | null = null, seq = 1, branding = BRAND): CfdSnapshot {
   return buildSnapshot({
-    scopeId, seq, branding: BRAND, idle: { images: buildIdleImages(ITEMS), onlineUrl }, view,
+    scopeId, seq, branding, idle: { onlineUrl }, view,
   });
 }
 
@@ -82,6 +82,28 @@ describe("CFD settings", () => {
     expect(effectiveOnlineUrl({ enabled: true, onlineUrl: null }, suggestion)).toBe(suggestion);
     expect(effectiveOnlineUrl({ enabled: true, onlineUrl: "https://x.example/menu" }, suggestion)).toBe("https://x.example/menu");
     expect(effectiveOnlineUrl({ enabled: true, onlineUrl: "" }, suggestion)).toBeNull();
+  });
+});
+
+describe("display colour", () => {
+  const off = { enabled: false, onlineUrl: null };
+  it("prefers the device colour, then the tenant brand colour, then the Ai-CHA red", () => {
+    expect(resolveAccent({ ...off, accentColour: "#123456" }, "#abcdef", "AI-CHA")).toBe("#123456");
+    expect(resolveAccent(off, "#ABCDEF", "AI-CHA")).toBe("#abcdef");
+    expect(resolveAccent(off, null, "ai-cha")).toBe("#d6020c");
+    expect(resolveAccent(off, null, "MOCHA1")).toBeNull();
+    expect(resolveAccent(off, "not-a-colour", "MOCHA1")).toBeNull();
+  });
+  it("normalises hex and picks readable text", () => {
+    expect(normaliseHex("#ABC")).toBe("#aabbcc");
+    expect(normaliseHex("javascript:x")).toBeNull();
+    expect(onAccent("#d6020c")).toBe("#ffffff");
+    expect(onAccent("#ffe600")).toBe("#111111");
+  });
+  it("is persisted per device and never leaks into other locations", () => {
+    saveCfdSettings("biz-1", "loc-1", { enabled: true, onlineUrl: null, accentColour: "#336699" });
+    expect(loadCfdSettings("biz-1", "loc-1").accentColour).toBe("#336699");
+    expect(loadCfdSettings("biz-1", "loc-2").accentColour).toBeNull();
   });
 });
 
@@ -185,10 +207,6 @@ describe("cart to display mapping", () => {
     expect(txView([])).toEqual({ mode: "idle" });
   });
 
-  it("idle pictures come from the loaded menu: active items with images only", () => {
-    expect(buildIdleImages(ITEMS).map((i) => i.name)).toEqual(["Taro Milk Tea", "Mango Sago"]);
-  });
-
   it("the paid view uses the order's own figures and hides a negative change", () => {
     const paid = buildPaidView({ order_number: "A-102", total_cents: 9000, payment_method: "CASH", cash_tendered_cents: 10000, change_due_cents: 1000 });
     expect(paid).toEqual({ mode: "paid", orderNumber: "A-102", totalCents: 9000, methodLabel: "Cash", cashReceivedCents: 10000, changeDueCents: 1000 });
@@ -241,6 +259,47 @@ describe("customer display page", () => {
     expect(screen.queryByText(/PIN|cost|logout|profile/i)).toBeNull();
   });
 
+  it("welcome screen: logo, welcome message, location, big QR and URL; no product image carousel", async () => {
+    const tx = postFrom("loc-1");
+    renderDisplay("loc-1");
+    act(() => tx.post(snap("loc-1", { mode: "idle" }, "https://aicha.africa/dubai-souk", 1, { ...BRAND, logoUrl: "https://cdn.example/logo.png" })));
+    expect(await screen.findByTestId("cfd-welcome")).toHaveTextContent("Welcome to Ai-CHA");
+    expect(screen.getByTestId("cfd-location")).toHaveTextContent("Dubai Souk");
+    expect(screen.getByTestId("cfd-logo")).toHaveAttribute("src", "https://cdn.example/logo.png");
+    expect(screen.getByTestId("cfd-online-url")).toHaveTextContent("Order online at aicha.africa/dubai-souk");
+    expect(screen.getByTestId("cfd-qr").getAttribute("class")).toContain("46vh");
+    expect(screen.queryByTestId("cfd-idle-image")).toBeNull();
+    expect(document.querySelectorAll("img").length).toBe(1); // the logo only
+    tx.close();
+  });
+
+  it("applies the branding colour (and falls back to neutral when none)", async () => {
+    const tx = postFrom("loc-1");
+    renderDisplay("loc-1");
+    expect(screen.getByTestId("customer-display")).toHaveAttribute("data-accent", "#1c1c1c");
+    act(() => tx.post(snap("loc-1", { mode: "idle" }, null, 1)));
+    await waitFor(() => expect(screen.getByTestId("customer-display")).toHaveAttribute("data-accent", "#d6020c"));
+    expect(screen.getByTestId("customer-display").style.getPropertyValue("--cfd-accent")).toBe("#d6020c");
+    expect(screen.getByTestId("customer-display").style.getPropertyValue("--cfd-on-accent")).toBe("#ffffff");
+    act(() => tx.post(snap("loc-1", { mode: "idle" }, null, 2, { ...BRAND, accentColour: "#0a7d3b" })));
+    await waitFor(() => expect(screen.getByTestId("customer-display")).toHaveAttribute("data-accent", "#0a7d3b"));
+    tx.close();
+  });
+
+  it("shows large cash received and change due during a cash sale", async () => {
+    const tx = postFrom("loc-1");
+    renderDisplay("loc-1");
+    const view = buildTransactionView({
+      cart: [line({})], items: ITEMS, subtotalCents: 9000, discountCents: 0, loyaltyDiscountCents: 0, deliveryFeeCents: 0,
+      totalCents: 9000, payment: { methodLabel: "Cash", cashReceivedCents: 10000, changeDueCents: 1000 },
+    });
+    act(() => tx.post(snap("loc-1", view)));
+    expect(await screen.findByTestId("cfd-cash")).toHaveTextContent("R 100.00");
+    expect(screen.getByTestId("cfd-change")).toHaveTextContent("R 10.00");
+    expect(screen.getByTestId("cfd-total")).toHaveTextContent("R 90.00");
+    tx.close();
+  });
+
   it("shows the idle QR and URL only when configured", async () => {
     const tx = postFrom("loc-1");
     renderDisplay("loc-1");
@@ -262,6 +321,8 @@ describe("customer display page", () => {
     await waitFor(() => expect(screen.getByTestId("cfd-total")).toHaveTextContent("R 90.00"));
     act(() => tx.post(snap("loc-1", buildPaidView({ order_number: "A-102", total_cents: 9000, payment_method: "CASH", cash_tendered_cents: 10000, change_due_cents: 1000 }), null, 3)));
     expect(await screen.findByTestId("cfd-order-number")).toHaveTextContent("A-102");
+    expect(screen.getByTestId("cfd-thanks")).toHaveTextContent("Thank you for your order!");
+    expect(screen.getByTestId("cfd-collect")).toHaveTextContent(/collect at the counter when your number is called/i);
     tx.close();
   });
 

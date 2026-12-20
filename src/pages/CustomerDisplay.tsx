@@ -4,15 +4,17 @@
  * It has no navigation, staff controls, API calls or authentication of its own,
  * and it is intentionally outside <ProtectedRoute> (it never needs the session).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CFD_DEFAULT_SCOPE } from "@/lib/customer-display/channel";
 import { useCfdSnapshot } from "@/lib/customer-display/state";
 import type { CfdBranding, CfdIdle, CfdLine, CfdView } from "@/lib/customer-display/types";
 import QrCode from "@/components/customer-display/QrCode";
+import { onAccent, normaliseHex } from "@/lib/customer-display/settings";
 import { formatCurrency } from "@/lib/utils";
 
-const ROTATE_MS = 6000;
+/** Neutral charcoal used when neither the tenant nor the device has a colour. */
+const DEFAULT_ACCENT = "#1c1c1c";
 
 interface ScreenLike { isPrimary: boolean }
 type FullscreenOpts = { screen?: ScreenLike };
@@ -36,126 +38,138 @@ async function goFullscreen(): Promise<void> {
   }
 }
 
-function Logo({ branding, className }: { branding: CfdBranding; className: string }) {
+function Logo({ branding, size }: { branding: CfdBranding; size: string }) {
   const [failed, setFailed] = useState(false);
+  const initial = (branding.name.trim()[0] ?? "N").toUpperCase();
   if (branding.logoUrl && !failed) {
-    return <img src={branding.logoUrl} alt={`${branding.name} logo`} className={`${className} bg-white object-contain`} onError={() => setFailed(true)} />;
+    return (
+      <img
+        src={branding.logoUrl}
+        alt={`${branding.name} logo`}
+        className={`${size} shrink-0 rounded-full bg-white object-contain`}
+        onError={() => setFailed(true)}
+        data-testid="cfd-logo"
+      />
+    );
   }
-  return null;
+  return (
+    <div className={`${size} grid shrink-0 place-items-center rounded-full bg-[var(--cfd-accent)] font-bold text-[var(--cfd-on-accent)]`} aria-hidden>
+      <span className="text-[length:min(14vh,10vw)]">{initial}</span>
+    </div>
+  );
 }
 
 function Idle({ branding, idle }: { branding: CfdBranding; idle: CfdIdle }) {
-  const [index, setIndex] = useState(0);
-  const [broken, setBroken] = useState<Set<string>>(new Set());
-  const images = idle.images.filter((i) => !broken.has(i.url));
-  useEffect(() => {
-    if (images.length < 2) return;
-    const t = setInterval(() => setIndex((i) => i + 1), ROTATE_MS);
-    return () => clearInterval(t);
-  }, [images.length]);
-  const current = images.length > 0 ? images[index % images.length] : null;
-
+  const url = idle.onlineUrl;
   return (
-    <div className="flex h-full w-full" data-testid="cfd-idle">
-      {current && (
-        <div className="relative hidden h-full w-3/5 overflow-hidden bg-black md:block">
-          <img
-            key={current.url}
-            src={current.url}
-            alt={current.name}
-            className="h-full w-full animate-in fade-in object-cover duration-1000"
-            onError={() => setBroken((b) => new Set(b).add(current.url))}
-            data-testid="cfd-idle-image"
-          />
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-10">
-            <p className="text-5xl font-semibold text-white drop-shadow">{current.name}</p>
-          </div>
-        </div>
-      )}
-      <div className={`flex h-full flex-col items-center justify-center gap-8 bg-background p-12 text-center ${current ? "md:w-2/5" : "w-full"}`}>
-        <Logo branding={branding} className="h-40 w-40 rounded-3xl" />
-        <div>
-          <p className="text-3xl text-muted-foreground">Welcome to</p>
-          <h1 className="text-6xl font-bold leading-tight text-foreground">{branding.name}</h1>
-          {branding.branchName && <p className="mt-2 text-3xl text-muted-foreground">{branding.branchName}</p>}
-        </div>
-        {idle.onlineUrl && (
-          <div className="flex flex-col items-center gap-4" data-testid="cfd-order-online">
-            <p className="text-3xl font-semibold text-foreground">Order online</p>
-            <QrCode value={idle.onlineUrl} className="h-72 w-72 rounded-2xl" />
-            <p className="max-w-full break-all text-2xl text-muted-foreground" data-testid="cfd-online-url">
-              {idle.onlineUrl.replace(/^https?:\/\//, "")}
-            </p>
-          </div>
+    <div className="flex h-full w-full bg-white" data-testid="cfd-idle">
+      <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-[3vh] px-[4vw] text-center">
+        <Logo branding={branding} size="h-[min(40vh,34vw)] w-[min(40vh,34vw)]" />
+        <h1 className="text-[length:min(7vh,5vw)] font-bold leading-tight text-neutral-900" data-testid="cfd-welcome">
+          Welcome to {branding.name}
+        </h1>
+        {branding.branchName && (
+          <p
+            className="rounded-full bg-[var(--cfd-accent)] px-[2.5vw] py-[1vh] text-[length:min(4vh,3vw)] font-semibold text-[var(--cfd-on-accent)]"
+            data-testid="cfd-location"
+          >
+            {branding.branchName}
+          </p>
         )}
       </div>
+      {url && (
+        <div
+          className="flex w-[min(46vw,60vh+14vw)] shrink-0 flex-col items-center justify-center gap-[2.5vh] bg-[var(--cfd-accent)] px-[2vw] text-[var(--cfd-on-accent)]"
+          data-testid="cfd-order-online"
+        >
+          <p className="text-[length:min(4.6vh,3.4vw)] font-bold uppercase tracking-wide">Scan to order online</p>
+          <QrCode value={url} className="h-[min(46vh,38vw)] w-[min(46vh,38vw)] rounded-[1.5vh] bg-white" />
+          <p className="max-w-full break-all text-center text-[length:min(3.2vh,2.6vw)] font-semibold" data-testid="cfd-online-url">
+            Order online at <span className="whitespace-nowrap">{url.replace(/^https?:\/\//, "").replace(/\/$/, "")}</span>
+          </p>
+        </div>
+      )}
     </div>
   );
 }
 
 function Line({ line }: { line: CfdLine }) {
   return (
-    <li className="flex items-center gap-6 rounded-2xl bg-card p-4 shadow-sm" data-testid="cfd-line">
+    <li className="flex items-center gap-[1.6vw] rounded-[1.2vh] border border-neutral-200 bg-white px-[1.4vw] py-[1.2vh] shadow-sm" data-testid="cfd-line">
       {line.imageUrl ? (
-        <img src={line.imageUrl} alt="" className="h-24 w-24 shrink-0 rounded-xl object-cover" />
-      ) : (
-        <div className="h-24 w-24 shrink-0 rounded-xl bg-muted" aria-hidden />
-      )}
+        <img src={line.imageUrl} alt="" className="h-[7vh] w-[7vh] shrink-0 rounded-[1vh] object-cover" />
+      ) : null}
       <div className="min-w-0 flex-1">
-        <p className="text-3xl font-semibold text-foreground">
-          <span className="mr-3 text-primary">{line.quantity}×</span>
+        <p className="text-[length:min(3.5vh,2.6vw)] font-semibold leading-tight text-neutral-900">
+          <span className="mr-[0.8vw] text-[var(--cfd-accent)]">{line.quantity}×</span>
           {line.name}
-          {line.size && <span className="ml-3 text-2xl font-normal text-muted-foreground">({line.size})</span>}
+          {line.size && <span className="ml-[0.8vw] font-normal text-neutral-600">({line.size})</span>}
         </p>
-        <div className="mt-1 space-y-0.5 text-xl text-muted-foreground">
+        <div className="text-[length:min(2.4vh,1.9vw)] leading-snug text-neutral-600">
           {line.options.map((o) => <p key={o}>{o}</p>)}
           {line.addOns.map((a) => <p key={a.name}>+ {a.quantity > 1 ? `${a.quantity}× ` : ""}{a.name}</p>)}
           {line.modifiers.map((m) => <p key={m} className="italic">{m}</p>)}
         </div>
       </div>
-      <p className="shrink-0 text-3xl font-semibold tabular-nums text-foreground">{formatCurrency(line.lineTotalCents)}</p>
+      <p className="shrink-0 text-[length:min(3.5vh,2.6vw)] font-semibold tabular-nums text-neutral-900">{formatCurrency(line.lineTotalCents)}</p>
     </li>
   );
 }
 
 function Transaction({ view, branding }: { view: Extract<CfdView, { mode: "transaction" }>; branding: CfdBranding }) {
   const pay = view.payment;
+  const listRef = useRef<HTMLUListElement>(null);
+  const last = view.lines[view.lines.length - 1];
+  // Long order: the list scrolls inside its own box and follows the newest line, so totals never move.
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [view.lines.length, last?.key, last?.quantity]);
+  const row = "flex items-baseline justify-between gap-[1vw]";
+  const small = "text-[length:min(2.8vh,2.2vw)]";
+  const big = "text-[length:min(5.4vh,3.6vw)]";
   return (
-    <div className="flex h-full w-full" data-testid="cfd-transaction">
-      <div className="flex h-full flex-1 flex-col gap-6 overflow-hidden p-10">
-        <div className="flex items-center gap-4">
-          <Logo branding={branding} className="h-16 w-16 rounded-xl" />
-          <h1 className="text-4xl font-bold text-foreground">{branding.name}</h1>
-        </div>
-        <ul className="flex-1 space-y-4 overflow-y-auto pr-2">
+    <div className="flex h-full w-full bg-neutral-50" data-testid="cfd-transaction">
+      <div className="flex h-full min-w-0 flex-1 flex-col">
+        <header className="flex shrink-0 items-center gap-[1.4vw] bg-[var(--cfd-accent)] px-[2vw] py-[1.2vh] text-[var(--cfd-on-accent)]">
+          <Logo branding={branding} size="h-[9vh] w-[9vh]" />
+          <div className="min-w-0">
+            <h1 className="truncate text-[length:min(4.4vh,3vw)] font-bold leading-tight">{branding.name}</h1>
+            {branding.branchName && <p className="truncate text-[length:min(2.6vh,2vw)] opacity-90">{branding.branchName}</p>}
+          </div>
+          <p className="ml-auto text-[length:min(3vh,2.2vw)] font-semibold">Your order</p>
+        </header>
+        <ul ref={listRef} className="min-h-0 flex-1 space-y-[1.2vh] overflow-y-auto p-[2vh] pr-[2vw]" data-testid="cfd-lines">
           {view.lines.map((l) => <Line key={l.key} line={l} />)}
         </ul>
       </div>
-      <aside className="flex h-full w-[34rem] shrink-0 flex-col justify-end gap-4 bg-primary p-10 text-primary-foreground">
-        <dl className="space-y-3 text-3xl">
-          <div className="flex justify-between"><dt>Subtotal</dt><dd className="tabular-nums">{formatCurrency(view.subtotalCents)}</dd></div>
+      <aside className="flex h-full w-[clamp(21rem,38vw,40rem)] shrink-0 flex-col justify-end gap-[1.6vh] overflow-hidden bg-[var(--cfd-accent)] p-[2.4vh] text-[var(--cfd-on-accent)]">
+        <dl className={`space-y-[0.6vh] ${small}`}>
+          <div className={row}><dt>Subtotal</dt><dd className="tabular-nums">{formatCurrency(view.subtotalCents)}</dd></div>
           {view.discountCents > 0 && (
-            <div className="flex justify-between"><dt>Discount</dt><dd className="tabular-nums">- {formatCurrency(view.discountCents)}</dd></div>
+            <div className={row}><dt>Discount</dt><dd className="tabular-nums">- {formatCurrency(view.discountCents)}</dd></div>
           )}
           {view.loyaltyDiscountCents > 0 && (
-            <div className="flex justify-between"><dt>Loyalty reward</dt><dd className="tabular-nums">- {formatCurrency(view.loyaltyDiscountCents)}</dd></div>
+            <div className={row}><dt>Loyalty reward</dt><dd className="tabular-nums">- {formatCurrency(view.loyaltyDiscountCents)}</dd></div>
           )}
           {view.deliveryFeeCents > 0 && (
-            <div className="flex justify-between"><dt>Delivery</dt><dd className="tabular-nums">{formatCurrency(view.deliveryFeeCents)}</dd></div>
+            <div className={row}><dt>Delivery</dt><dd className="tabular-nums">{formatCurrency(view.deliveryFeeCents)}</dd></div>
           )}
         </dl>
-        <div className="border-t border-primary-foreground/40 pt-4">
-          <p className="text-3xl">Total to pay</p>
-          <p className="text-8xl font-bold tabular-nums" data-testid="cfd-total">{formatCurrency(view.totalCents)}</p>
+        <div className="border-t-2 border-current/50 pt-[1.2vh]">
+          <p className="text-[length:min(3.2vh,2.4vw)] font-semibold uppercase tracking-wide">Total payable</p>
+          <p className="text-[length:min(9vh,6vw)] font-extrabold leading-none tabular-nums" data-testid="cfd-total">{formatCurrency(view.totalCents)}</p>
         </div>
         {pay && (pay.methodLabel || pay.cashReceivedCents != null) && (
-          <dl className="space-y-2 border-t border-primary-foreground/40 pt-4 text-3xl" data-testid="cfd-payment">
-            {pay.methodLabel && <div className="flex justify-between"><dt>Paying by</dt><dd>{pay.methodLabel}</dd></div>}
+          <dl className="space-y-[1vh] border-t-2 border-current/50 pt-[1.2vh]" data-testid="cfd-payment">
+            {pay.methodLabel && <div className={`${row} ${small}`}><dt>Paying by</dt><dd className="font-semibold">{pay.methodLabel}</dd></div>}
             {pay.cashReceivedCents != null && (
-              <div className="flex justify-between"><dt>Cash received</dt><dd className="tabular-nums">{formatCurrency(pay.cashReceivedCents)}</dd></div>
+              <div className={`${row} ${big} font-bold`}><dt className={small}>Cash received</dt><dd className="tabular-nums" data-testid="cfd-cash">{formatCurrency(pay.cashReceivedCents)}</dd></div>
             )}
             {pay.changeDueCents != null && (
-              <div className="flex justify-between font-bold"><dt>Change due</dt><dd className="tabular-nums" data-testid="cfd-change">{formatCurrency(pay.changeDueCents)}</dd></div>
+              <div className={`${row} rounded-[1.2vh] px-[1.2vw] py-[1vh] ${big} font-extrabold bg-[var(--cfd-on-accent)] text-[var(--cfd-accent)]`}>
+                <dt className={small}>Change due</dt><dd className="tabular-nums" data-testid="cfd-change">{formatCurrency(pay.changeDueCents)}</dd>
+              </div>
             )}
           </dl>
         )}
@@ -166,20 +180,27 @@ function Transaction({ view, branding }: { view: Extract<CfdView, { mode: "trans
 
 function Paid({ view, branding }: { view: Extract<CfdView, { mode: "paid" }>; branding: CfdBranding }) {
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-8 bg-background p-12 text-center" data-testid="cfd-paid">
-      <Logo branding={branding} className="h-28 w-28 rounded-2xl" />
-      <div className="grid h-40 w-40 place-items-center rounded-full bg-success text-success-foreground" aria-hidden>
-        <svg viewBox="0 0 24 24" className="h-24 w-24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+    <div className="flex h-full w-full bg-white" data-testid="cfd-paid">
+      <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-[2.4vh] px-[3vw] text-center">
+        <Logo branding={branding} size="h-[16vh] w-[16vh]" />
+        <h1 className="text-[length:min(7vh,5vw)] font-bold leading-tight text-neutral-900" data-testid="cfd-thanks">Thank you for your order!</h1>
+        <p className="text-[length:min(3.6vh,2.6vw)] leading-snug text-neutral-700" data-testid="cfd-collect">
+          Please collect at the counter when your number is called.
+        </p>
+        <div className="space-y-[0.6vh] text-[length:min(3.2vh,2.4vw)] text-neutral-800">
+          <p>Payment received: <span className="font-semibold tabular-nums">{formatCurrency(view.totalCents)}</span>{view.methodLabel ? ` · ${view.methodLabel}` : ""}</p>
+          {view.cashReceivedCents != null && <p>Cash received <span className="tabular-nums">{formatCurrency(view.cashReceivedCents)}</span></p>}
+          {view.changeDueCents != null && view.changeDueCents > 0 && (
+            <p className="font-bold text-[var(--cfd-accent)]">Change <span className="tabular-nums">{formatCurrency(view.changeDueCents)}</span></p>
+          )}
+        </div>
       </div>
-      <h1 className="text-7xl font-bold text-foreground">Payment received - thank you!</h1>
-      <p className="text-4xl text-muted-foreground">Your order number</p>
-      <p className="text-9xl font-bold tabular-nums text-primary" data-testid="cfd-order-number">{view.orderNumber}</p>
-      <div className="space-y-2 text-4xl text-foreground">
-        <p>Total paid <span className="font-semibold tabular-nums">{formatCurrency(view.totalCents)}</span>{view.methodLabel ? ` · ${view.methodLabel}` : ""}</p>
-        {view.cashReceivedCents != null && <p>Cash received <span className="tabular-nums">{formatCurrency(view.cashReceivedCents)}</span></p>}
-        {view.changeDueCents != null && view.changeDueCents > 0 && (
-          <p className="font-bold">Change <span className="tabular-nums">{formatCurrency(view.changeDueCents)}</span></p>
-        )}
+      <div className="flex w-[min(42vw,70vh)] shrink-0 flex-col items-center justify-center gap-[2.5vh] bg-[var(--cfd-accent)] px-[2vw] text-[var(--cfd-on-accent)]">
+        <div className="grid h-[15vh] w-[15vh] place-items-center rounded-full bg-[var(--cfd-on-accent)] text-[var(--cfd-accent)]" aria-hidden>
+          <svg viewBox="0 0 24 24" className="h-[10vh] w-[10vh]" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+        </div>
+        <p className="text-[length:min(4vh,3vw)] font-semibold uppercase tracking-wide">Your order number</p>
+        <p className="text-[length:min(18vh,11vw)] font-extrabold leading-none tabular-nums" data-testid="cfd-order-number">{view.orderNumber}</p>
       </div>
     </div>
   );
@@ -200,13 +221,16 @@ export default function CustomerDisplay({ paidHoldMs }: { paidHoldMs?: number } 
     document.title = "Customer display";
   }, []);
 
-  const branding: CfdBranding = snap?.branding ?? { name: "Welcome", branchName: null, logoUrl: null };
-  const idle: CfdIdle = snap?.idle ?? { images: [], onlineUrl: null };
+  const branding: CfdBranding = snap?.branding ?? { name: "Welcome", branchName: null, logoUrl: null, accentColour: null };
+  const idle: CfdIdle = snap?.idle ?? { onlineUrl: null };
+  const accent = normaliseHex(branding.accentColour) ?? DEFAULT_ACCENT;
   const view: CfdView = snap?.view ?? { mode: "idle" };
 
   return (
     <div
-      className="relative h-screen w-screen overflow-hidden bg-background text-foreground"
+      className="relative h-screen w-screen overflow-hidden bg-white text-neutral-900"
+      style={{ "--cfd-accent": accent, "--cfd-on-accent": onAccent(accent) } as React.CSSProperties}
+      data-accent={accent}
       data-testid="customer-display"
       data-scope={scopeId}
       // Fullscreen needs a user gesture, so until it is on, a click anywhere asks for it.
