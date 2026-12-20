@@ -26,6 +26,9 @@ import { encodeTicket } from "./esc-pos";
 import { kitchenTicketToLines, receiptToLines } from "./documents";
 import type { KitchenTicket } from "@/lib/kitchenTickets";
 import { JobDedupe } from "./job-dedupe";
+import { drinkLabelElements, drinkLabelJobId, drinkLabelsFromTickets, isDrinkTicket } from "./drink-labels";
+import { loadLabelProfile } from "./label-profile";
+import { encodeTspl } from "./tspl";
 import {
   onCashPaymentCompleted,
   setDrawerAuditSink,
@@ -166,6 +169,12 @@ export interface KitchenBridgeResult extends ReceiptBridgeResult {
  * `<jobId>:<i>`; a retry with the SAME jobId skips tickets already sent
  * (device dedupe) and re-sends only the failed ones. Use a new jobId for a
  * deliberate reprint.
+ *
+ * Label printer (label-profile.ts, default disabled): when enabled, the drink
+ * tickets (every non-CONSOLIDATED ticket) are NOT sent as ESC/POS; each
+ * physical drink is sent as one TSPL label to the label printer, job id
+ * `<jobId>:label:<ticket>.<line>.<unit>`. Cone/consolidated tickets are
+ * unchanged. Requires an ESC/POS receipt profile (bridge path).
  */
 export async function printKitchenTicketsViaBridge(
   tickets: KitchenTicket[],
@@ -177,7 +186,10 @@ export async function printKitchenTicketsViaBridge(
   if (profile.protocol !== "escpos") return { handled: false };
   let failed = 0;
   let message: string | undefined;
+  // Opt-in (default off): drink tickets go to the label printer as TSPL labels instead.
+  const label = loadLabelProfile(scopeFor(ctx.locationId));
   for (const [i, t] of tickets.entries()) {
+    if (label.enabled && isDrinkTicket(t)) continue; // printed as labels below
     const id = `${jobId}:${i + 1}`;
     if (!dedupe.claim(id)) continue; // already sent
     let r;
@@ -190,6 +202,24 @@ export async function printKitchenTicketsViaBridge(
       dedupe.release(id);
       failed += 1;
       message = (r as { message: string }).message;
+    }
+  }
+  if (label.enabled) {
+    // One label per physical drink; deterministic ids so a retry/replay never duplicates, a reprint (new jobId) does print.
+    for (const l of drinkLabelsFromTickets(tickets)) {
+      const id = drinkLabelJobId(jobId, l);
+      if (!dedupe.claim(id)) continue;
+      let r;
+      try {
+        r = await bridge().print(id, label.bridgePrinter, encodeTspl(drinkLabelElements(l, label.geometry), label.geometry));
+      } catch {
+        r = { ok: false as const, reason: "unreachable" as const, message: "The print bridge could not be reached" };
+      }
+      if (!r.ok) {
+        dedupe.release(id);
+        failed += 1;
+        message = (r as { message: string }).message;
+      }
     }
   }
   return failed === 0 ? { handled: true, ok: true } : { handled: true, ok: false, failed, message };
