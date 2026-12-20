@@ -9,6 +9,8 @@
  *  - print a sample receipt (with a custom item line), a long kitchen ticket,
  *    and one ticket per drink
  *  - drawer test, behind a confirmation, audited through the core endpoint
+ *  - optional label printer (TSPL drink labels): settings + "Print test label"
+ *    alignment/border pattern; disabled by default
  *  - install the app (PWA)
  */
 import { useMemo, useState } from "react";
@@ -26,6 +28,8 @@ import { JobDedupe } from "@/lib/pos-printing/job-dedupe";
 import { getPrinterProfileSource } from "@/lib/pos-printing/pos-hooks";
 import { useLocations } from "@/lib/location";
 import { usePwaInstall } from "@/lib/pwa-install";
+import { loadLabelProfile, saveLabelProfile, type LabelPrinterProfile } from "@/lib/pos-printing/label-profile";
+import { encodeTspl, normaliseGeometry, testPatternElements } from "@/lib/pos-printing/tspl";
 
 type Sample = "receipt" | "kitchen" | "drinks";
 
@@ -39,6 +43,7 @@ export default function PrinterTest() {
   const [token, setToken] = useState("");
   const [status, setStatus] = useState<string>("");
   const [browserDoc, setBrowserDoc] = useState<Sample | null>(null);
+  const [label, setLabel] = useState<LabelPrinterProfile>(() => loadLabelProfile(scope));
   const [preview, setPreview] = useState<string[]>([]);
   const pwa = usePwaInstall();
 
@@ -81,6 +86,24 @@ export default function PrinterTest() {
       results.push(r.ok ? "printed" : (r as { message: string }).message);
     }
     setStatus(`${s}: ${results.join(" / ")}`);
+  }
+
+  function updateLabel(next: LabelPrinterProfile) {
+    setLabel(next); // keep what is being typed; storage and the printed output use the clamped values
+    saveLabelProfile(scope, next);
+  }
+
+  /** Alignment/border pattern to the label printer (works even while drink labels are still disabled). */
+  async function printTestLabel() {
+    const b = bridge();
+    if (!b.configured) {
+      setStatus("Set up the print bridge first (above, in an ESC/POS profile).");
+      return;
+    }
+    const g = normaliseGeometry(label.geometry);
+    const jobId = `test:label:${Date.now()}`;
+    const r = await b.print(jobId, label.bridgePrinter, encodeTspl(testPatternElements(g), g));
+    setStatus(r.ok ? `Test label sent to "${label.bridgePrinter}". Check the border sits fully on the label.` : (r as { message: string }).message);
   }
 
   async function drawerTest() {
@@ -172,6 +195,37 @@ export default function PrinterTest() {
           {preview.length > 0 && (
             <pre data-testid="ticket-preview" className="max-h-80 overflow-auto rounded bg-white p-2 font-mono text-[11px] text-black" style={{ width: `${profile.charsPerLine + 2}ch` }}>{preview.join("\n")}</pre>
           )}
+        </section>
+
+        <section className={box}>
+          <h2 className="font-semibold">Label printer (drink labels)</h2>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" aria-label="Print drink labels" checked={label.enabled} onChange={(e) => updateLabel({ ...label, enabled: e.target.checked })} />
+            Print each drink as a label on the label printer (off = drink tickets print on the receipt printer as before)
+          </label>
+          <div className="flex flex-wrap gap-3 text-sm">
+            <label className="flex items-center gap-2">Bridge printer name
+              <input aria-label="Label bridge printer" className="h-9 w-32 rounded border border-border bg-background px-2" value={label.bridgePrinter} onChange={(e) => updateLabel({ ...label, bridgePrinter: e.target.value })} />
+            </label>
+            <label className="flex items-center gap-2">Width mm
+              <input aria-label="Label width mm" type="number" className="h-9 w-16 rounded border border-border bg-background px-2" value={label.geometry.widthMm} onChange={(e) => updateLabel({ ...label, geometry: { ...label.geometry, widthMm: Number(e.target.value) } })} />
+            </label>
+            <label className="flex items-center gap-2">Height mm
+              <input aria-label="Label height mm" type="number" className="h-9 w-16 rounded border border-border bg-background px-2" value={label.geometry.heightMm} onChange={(e) => updateLabel({ ...label, geometry: { ...label.geometry, heightMm: Number(e.target.value) } })} />
+            </label>
+            <label className="flex items-center gap-2">Gap mm
+              <input aria-label="Label gap mm" type="number" className="h-9 w-16 rounded border border-border bg-background px-2" value={label.geometry.gapMm} onChange={(e) => updateLabel({ ...label, geometry: { ...label.geometry, gapMm: Number(e.target.value) } })} />
+            </label>
+            <label className="flex items-center gap-2">Resolution
+              <select aria-label="Label dpi" className="h-9 rounded border border-border bg-background" value={label.geometry.dpi} onChange={(e) => updateLabel({ ...label, geometry: { ...label.geometry, dpi: e.target.value === "300" ? 300 : 203 } })}>
+                <option value="203">203 dpi</option><option value="300">300 dpi</option>
+              </select>
+            </label>
+          </div>
+          <button className={btn2} onClick={printTestLabel}>Print test label</button>
+          <p className="text-xs text-muted-foreground">
+            Needs a second printer entry in the print bridge config for the label printer (TSPL mode, raw transport). Drink labels need an ESC/POS receipt profile above. Confirm media size and gap calibration with the test label before enabling.
+          </p>
         </section>
 
         <section className={box}>
