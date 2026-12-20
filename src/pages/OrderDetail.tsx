@@ -9,6 +9,7 @@ import { fetchReceiptDocument, reprintReceiptDocument } from "@/lib/receipts";
 import { formatCurrency, formatDateTime, getStatusColor, cn } from "@/lib/utils";
 import { printReceiptViaBridge } from "@/lib/pos-printing/runtime";
 import StatusActions from "@/components/StatusActions";
+import CollectOrderButton, { usesCollectedOrderButton } from "@/components/CollectOrderButton";
 import DeliveryFeePanel from "@/components/DeliveryFeePanel";
 import { useKitchenTicketPrinter } from "@/components/KitchenTickets";
 import { buildKitchenTicketRules, isKitchenTicketMode } from "@/lib/kitchenTickets";
@@ -27,7 +28,7 @@ export default function OrderDetail() {
   const { orderId } = useParams<{ orderId: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { user } = useAuth();
+  const { user, savedBusiness } = useAuth();
   const [showReceipt, setShowReceipt] = useState(false);
   const [receiptDocument, setReceiptDocument] = useState<ReceiptDocument | null>(null);
   const [receiptError, setReceiptError] = useState<string | null>(null);
@@ -445,8 +446,14 @@ export default function OrderDetail() {
 
         {/* Status Actions */}
         <div className="rounded-xl border border-border bg-card p-4">
-          <h3 className="mb-3 text-sm font-semibold text-foreground">Update Status</h3>
-          <StatusActions order={order} onUpdated={handleUpdated} />
+          {usesCollectedOrderButton(order, savedBusiness?.business_code) ? (
+            <CollectOrderButton order={order} onUpdated={handleUpdated} />
+          ) : (
+            <>
+              <h3 className="mb-3 text-sm font-semibold text-foreground">Update Status</h3>
+              <StatusActions order={order} onUpdated={handleUpdated} />
+            </>
+          )}
         </div>
       </div>
 
