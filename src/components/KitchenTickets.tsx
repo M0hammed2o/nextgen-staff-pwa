@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Order } from "@/types";
-import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { formatPrintDateTime } from "@/lib/pos-printing/time";
 import {
   buildKitchenTickets,
   kitchenTicketRulesFor,
@@ -12,7 +12,7 @@ import {
 import { getKitchenPrintRecord, recordKitchenPrint } from "@/lib/kitchenPrintLog";
 import { enqueuePrint } from "@/lib/printQueue";
 import { KITCHEN_FLOW_RULES, PRINT_PAGE_RULE, PRINT_WRAP_RULES, printableWidthMm } from "@/lib/print-layout";
-import { printKitchenTicketsViaBridge } from "@/lib/pos-printing/runtime";
+import { isLabelPrintingActive, printKitchenTicketsViaBridge } from "@/lib/pos-printing/runtime";
 
 /**
  * Kitchen slips for one order, in the business's chosen kitchen_ticket_mode,
@@ -93,7 +93,7 @@ export function KitchenTicketsDocument({ tickets, paperWidthMm = 80, businessNam
           </div>
           <div className="kt-big" style={{ textAlign: "center" }}>#{t.orderNumber ?? "—"}</div>
           {t.fallbackNote && <div style={{ textAlign: "center", fontWeight: "bold" }}>{t.fallbackNote}</div>}
-          <div style={{ textAlign: "center" }}>{formatDateTime(t.createdAt)}</div>
+          <div style={{ textAlign: "center" }}>{formatPrintDateTime(t.createdAt) ?? t.createdAt}</div>
           {t.paid && <div style={{ textAlign: "center", fontWeight: "bold" }}>*** PAID ***</div>}
           <div>
             {MODE_LABEL[t.orderMode ?? ""] ?? t.orderMode ?? ""}
@@ -142,12 +142,7 @@ export function KitchenTicketsDocument({ tickets, paperWidthMm = 80, businessNam
               <div style={{ fontWeight: "bold" }}>Order note: {t.orderNote}</div>
             </>
           )}
-          {t.totalCents !== null && (
-            <>
-              <div className="kt-rule" />
-              <div style={{ textAlign: "center", fontWeight: "bold" }}>Total: {formatCurrency(t.totalCents)}</div>
-            </>
-          )}
+          {/* Kitchen slips never show prices or totals. */}
         </div>
       ))}
     </div>
@@ -215,7 +210,7 @@ export function useKitchenTicketPrinter({ businessId, businessName, paperWidthMm
           autoRequested.current.add(order.id);
         }
         try {
-          const tickets = buildKitchenTickets(order, normaliseKitchenTicketMode(mode), kitchenTicketRulesFor(mode, rules), locationName);
+          const tickets = buildKitchenTickets(order, normaliseKitchenTicketMode(mode), kitchenTicketRulesFor(mode, rules, isLabelPrintingActive(paperWidthMm)), locationName);
           // ESC/POS profile: raw bytes through the print bridge, one job per slip.
           const jobId = retryJobId ?? (kind === "auto" ? `kitchen:${order.id}` : `kitchen:${order.id}:reprint:${Date.now()}`);
           const bridged = await printKitchenTicketsViaBridge(

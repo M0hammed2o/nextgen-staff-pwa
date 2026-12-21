@@ -17,7 +17,7 @@ import PaymentDialog from "@/components/pos/PaymentDialog";
 import CashupDialog from "@/components/pos/CashupDialog";
 import CustomItemDialog from "@/components/pos/CustomItemDialog";
 import { customItemsPayload } from "@/lib/custom-items";
-import { openCashDrawerManually, printReceiptViaBridge, resolveActiveProfile } from "@/lib/pos-printing/runtime";
+import { isLabelPrintingActive, openCashDrawerManually, printReceiptViaBridge, resolveActiveProfile } from "@/lib/pos-printing/runtime";
 import { cashEventFromOrder, emitCashPaymentCompleted, requestIncludesCash } from "@/lib/pos-events";
 import { useLocations } from "@/lib/location";
 import { useCurrentTill } from "@/lib/till";
@@ -552,7 +552,7 @@ export default function Pos() {
     // Kitchen slips: once per order on this device ("auto" is skipped if
     // already printed), queued after the receipt. Same rule as the receipt:
     // a printer problem never touches the saved sale.
-    if (shouldAutoPrintKitchenTickets(posSettings)) {
+    if (shouldAutoPrintKitchenTickets(posSettings, isLabelPrintingActive(posSettings?.receipt_paper_width_mm))) {
       void printKitchenTickets(order, "auto");
     }
   }

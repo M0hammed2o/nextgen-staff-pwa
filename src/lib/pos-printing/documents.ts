@@ -14,6 +14,15 @@ import type { KitchenTicket } from "@/lib/kitchenTickets";
 import type { ReceiptDocument } from "@/types/receipt";
 import type { TicketLine } from "./esc-pos";
 import type { CustomItemLineInput } from "./pos-hooks";
+import { formatPrintDateTime } from "./time";
+
+/**
+ * Currency symbol and amount are ONE right-aligned token: the backend's "R35.00"
+ * is printed "R 35.00" (never split across the line by the pairing/wrapping).
+ */
+export function moneyToken(display: string): string {
+  return display.replace(/^(-?)R(?=\d)/, "$1R ");
+}
 
 const MODE_LABEL: Record<string, string> = { DINE_IN: "Dine in", PICKUP: "Takeaway", DELIVERY: "Delivery" };
 
@@ -25,7 +34,7 @@ export function kitchenTicketToLines(t: KitchenTicket, opts: { businessName?: st
   out.push({ kind: "text", text: `KITCHEN${t.count > 1 ? ` ${t.index} of ${t.count}` : ""}`, align: "center", bold: true });
   out.push({ kind: "text", text: `#${t.orderNumber ?? "-"}`, align: "center", bold: true, big: true });
   if (t.fallbackNote) out.push({ kind: "text", text: t.fallbackNote, align: "center", bold: true });
-  out.push({ kind: "text", text: new Date(t.createdAt).toLocaleString(), align: "center" });
+  out.push({ kind: "text", text: formatPrintDateTime(t.createdAt) ?? t.createdAt, align: "center" });
   if (t.paid) out.push({ kind: "text", text: "*** PAID ***", align: "center", bold: true });
   const mode = MODE_LABEL[t.orderMode ?? ""] ?? t.orderMode ?? "";
   if (mode || t.tableNumber) out.push({ kind: "text", text: `${mode}${t.tableNumber ? ` - Table ${t.tableNumber}` : ""}` });
@@ -47,10 +56,8 @@ export function kitchenTicketToLines(t: KitchenTicket, opts: { businessName?: st
     out.push({ kind: "rule" });
     out.push({ kind: "text", text: `ORDER NOTE: ${t.orderNote}`, bold: true });
   }
-  if (t.totalCents != null) {
-    out.push({ kind: "rule" });
-    out.push({ kind: "pair", left: "TOTAL", right: `R${(t.totalCents / 100).toFixed(2)}`, bold: true });
-  }
+  // Kitchen and prep slips never carry prices or totals: the kitchen makes the
+  // order, the customer receipt is where money appears.
   return out;
 }
 
@@ -63,22 +70,24 @@ export function receiptToLines(d: ReceiptDocument): TicketLine[] {
   if (d.banner) out.push({ kind: "text", text: `*** ${d.banner} ***`, align: "center", bold: true });
   out.push({ kind: "rule" });
   out.push({ kind: "text", text: `Order #${d.meta.order_number}` });
-  if (d.meta.issued_at_local) out.push({ kind: "text", text: d.meta.issued_at_local });
+  // The instant is rendered in Africa/Johannesburg here; the backend's own local string is only the fallback.
+  const issued = formatPrintDateTime(d.meta.issued_at) ?? d.meta.issued_at_local;
+  if (issued) out.push({ kind: "text", text: issued });
   if (d.meta.cashier_name) out.push({ kind: "text", text: `Cashier: ${d.meta.cashier_name}` });
   out.push({ kind: "rule" });
   for (const l of d.lines) {
-    out.push({ kind: "pair", left: `${l.quantity}x ${l.name}`, right: l.amount_display });
-    for (const m of l.modifiers) out.push(m.amount_display ? { kind: "pair", left: `  ${m.label}`, right: m.amount_display } : { kind: "text", text: m.label, indent: 2 });
+    out.push({ kind: "pair", left: `${l.quantity}x ${l.name}`, right: moneyToken(l.amount_display) });
+    for (const m of l.modifiers) out.push(m.amount_display ? { kind: "pair", left: `  ${m.label}`, right: moneyToken(m.amount_display) } : { kind: "text", text: m.label, indent: 2 });
     if (l.note) out.push({ kind: "text", text: `Note: ${l.note}`, indent: 2 });
   }
   out.push({ kind: "rule" });
-  out.push({ kind: "pair", left: "Subtotal", right: d.totals.subtotal_display });
-  if (d.totals.discount_display) out.push({ kind: "pair", left: "Discount", right: d.totals.discount_display });
-  if (d.totals.vat_display) out.push({ kind: "pair", left: "VAT", right: d.totals.vat_display });
-  out.push({ kind: "pair", left: "TOTAL", right: d.totals.total_display, bold: true });
-  if (d.payment.method) out.push({ kind: "pair", left: `Paid (${d.payment.method})`, right: d.totals.total_display });
-  if (d.payment.cash_tendered_display) out.push({ kind: "pair", left: "Tendered", right: d.payment.cash_tendered_display });
-  if (d.payment.change_due_display) out.push({ kind: "pair", left: "Change", right: d.payment.change_due_display });
+  out.push({ kind: "pair", left: "Subtotal", right: moneyToken(d.totals.subtotal_display) });
+  if (d.totals.discount_display) out.push({ kind: "pair", left: "Discount", right: moneyToken(d.totals.discount_display) });
+  if (d.totals.vat_display) out.push({ kind: "pair", left: "VAT", right: moneyToken(d.totals.vat_display) });
+  out.push({ kind: "pair", left: "TOTAL", right: moneyToken(d.totals.total_display), bold: true });
+  if (d.payment.method) out.push({ kind: "pair", left: `Paid (${d.payment.method})`, right: moneyToken(d.totals.total_display) });
+  if (d.payment.cash_tendered_display) out.push({ kind: "pair", left: "Tendered", right: moneyToken(d.payment.cash_tendered_display) });
+  if (d.payment.change_due_display) out.push({ kind: "pair", left: "Change", right: moneyToken(d.payment.change_due_display) });
   if (d.footer.message) {
     out.push({ kind: "blank" });
     out.push({ kind: "text", text: d.footer.message, align: "center" });

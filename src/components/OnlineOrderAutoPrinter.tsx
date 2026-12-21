@@ -9,7 +9,7 @@ import { useKitchenTicketPrinter } from "@/components/KitchenTickets";
 import { buildKitchenTicketRules, isKitchenTicketMode } from "@/lib/kitchenTickets";
 import { getKitchenPrintRecord } from "@/lib/kitchenPrintLog";
 import { isPendingPayment } from "@/lib/online-payment";
-import { resolveActiveProfile } from "@/lib/pos-printing/runtime";
+import { isLabelPrintingActive, resolveActiveProfile } from "@/lib/pos-printing/runtime";
 import {
   ONLINE_AUTOPRINT_EVENT,
   loadAutoPrintedIds,
@@ -73,7 +73,7 @@ export default function OnlineOrderAutoPrinter() {
     enabled && locationReady && resolveActiveProfile(posSettings?.receipt_paper_width_mm ?? null, activeLocationId).protocol === "escpos";
   const active = !!scope && enabled && locationReady && bridgeMode && !!posSettings;
 
-  const rulesWanted = active && isKitchenTicketMode(posSettings?.kitchen_ticket_mode);
+  const rulesWanted = active && (isKitchenTicketMode(posSettings?.kitchen_ticket_mode) || isLabelPrintingActive(posSettings?.receipt_paper_width_mm ?? null, activeLocationId));
   const menuItems = useQuery<MenuItemEntry[]>({
     queryKey: ["kitchen-rules-items"],
     queryFn: () => apiClient.get<MenuItemEntry[]>("/v1/business/menu/items?include_inactive=true"),

@@ -1,4 +1,5 @@
 import type { ReceiptDocument } from "@/types/receipt";
+import { formatPrintDateTime } from "@/lib/pos-printing/time";
 import { PRINT_PAGE_RULE, PRINT_WRAP_RULES, RECEIPT_FLOW_RULES, printableWidthMm } from "@/lib/print-layout";
 
 interface CustomerReceiptProps {
@@ -40,6 +41,9 @@ export default function CustomerReceipt({ document: doc }: CustomerReceiptProps)
   // prints, so its right edge could be clipped.)
   const box = `margin: 0 auto; width: ${printableWidthMm(widthMm)}mm; max-width: 100%; padding: 4mm 1mm;`;
   const screenBox = `width: ${printableWidthMm(widthMm)}mm; padding: 4mm 1mm;`;
+
+  // Printed time is always Africa/Johannesburg (from the instant); the backend's own local string is the fallback.
+  const issuedAt = formatPrintDateTime(meta.issued_at) ?? meta.issued_at_local;
 
   const vatRatePercent =
     totals.vat_rate_basis_points != null ? (totals.vat_rate_basis_points / 100).toFixed(2) : null;
@@ -123,8 +127,8 @@ export default function CustomerReceipt({ document: doc }: CustomerReceiptProps)
         <div style={{ fontWeight: "bold", fontSize: "18px", textAlign: "center" }}>
           #{meta.order_number || "—"}
         </div>
-        {meta.issued_at_local && (
-          <div style={{ fontSize: "10px", textAlign: "center", marginTop: "2px" }}>{meta.issued_at_local}</div>
+        {issuedAt && (
+          <div style={{ fontSize: "10px", textAlign: "center", marginTop: "2px" }}>{issuedAt}</div>
         )}
         {meta.cashier_name && <div><strong>Served by:</strong> {meta.cashier_name}</div>}
         {meta.order_type && <div><strong>Type:</strong> {meta.order_type}</div>}

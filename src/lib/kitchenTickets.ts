@@ -67,8 +67,18 @@ export function normaliseKitchenTicketMode(value: unknown): KitchenTicketMode {
  * backend) or null ("not chosen") means legacy behaviour: no automatic slips.
  * The order screen's manual button is unaffected (it treats null as CONSOLIDATED).
  */
-export function shouldAutoPrintKitchenTickets(settings: { print_kitchen_receipt?: unknown; kitchen_ticket_mode?: unknown } | null | undefined): boolean {
-  return settings?.print_kitchen_receipt === true && KITCHEN_TICKET_MODES.includes(settings.kitchen_ticket_mode as KitchenTicketMode);
+export function shouldAutoPrintKitchenTickets(
+  settings: { print_kitchen_receipt?: unknown; kitchen_ticket_mode?: unknown } | null | undefined,
+  /**
+   * This till prints drink labels (label profile enabled and the receipt profile
+   * is ESC/POS via the bridge). Such a till has opted in to ticket splitting on
+   * the device, so an unchosen business mode (null) no longer blocks the
+   * automatic print; it is treated as CONSOLIDATED and the menu's per-item /
+   * per-category overrides decide which lines are drinks.
+   */
+  labelsActive = false,
+): boolean {
+  return settings?.print_kitchen_receipt === true && (labelsActive || KITCHEN_TICKET_MODES.includes(settings.kitchen_ticket_mode as KitchenTicketMode));
 }
 
 /** True only for exactly one of the three modes (null/absent/unknown = not chosen). */
@@ -121,8 +131,10 @@ export function buildKitchenTicketRules(
 export function kitchenTicketRulesFor(
   businessMode: unknown,
   rules: KitchenTicketRules | null | undefined,
+  /** See shouldAutoPrintKitchenTickets: a label-printing till honours the overrides even with no business mode chosen. */
+  labelsActive = false,
 ): KitchenTicketRules | null {
-  return isKitchenTicketMode(businessMode) && rules ? rules : null;
+  return (labelsActive || isKitchenTicketMode(businessMode)) && rules ? rules : null;
 }
 
 /** Effective mode of one order line: item override -> category override -> business mode. */

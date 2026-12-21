@@ -21,12 +21,14 @@ describe("ESC/POS byte sequences", () => {
   });
   it("exact document bytes: init, text, feed, and a cut only with a cutter", () => {
     const lines = [{ kind: "text" as const, text: "Hi" }];
-    expect(toHex(encodeTicket(lines, p("escpos-58")))).toBe("1B 40 48 69 0A 1B 64 04");
-    expect(toHex(encodeTicket(lines, p("escpos-80")))).toBe("1B 40 48 69 0A 1B 64 04 1D 56 42 00");
+    // init, font A, default line spacing, left margin 0, printing-area width (384 = 0x0180, 576 = 0x0240 dots)
+    expect(toHex(encodeTicket(lines, p("escpos-58")))).toBe("1B 40 1B 4D 00 1B 32 1D 4C 00 00 1D 57 80 01 48 69 0A 1B 64 04");
+    // a cutter profile: token feed (1 line) then GS V 66 0, which itself feeds to the blade
+    expect(toHex(encodeTicket(lines, p("escpos-80")))).toBe("1B 40 1B 4D 00 1B 32 1D 4C 00 00 1D 57 40 02 48 69 0A 1B 64 01 1D 56 42 00");
   });
   it("bold/centre/double are switched back off", () => {
     const hex = toHex(encodeTicket([{ kind: "text", text: "A", align: "center", bold: true, big: true }], { ...p("escpos-58"), feedLinesAfter: 0 }));
-    expect(hex).toBe("1B 40 1B 61 01 1B 45 01 1D 21 11 41 0A 1D 21 00 1B 45 00 1B 61 00");
+    expect(hex).toBe("1B 40 1B 4D 00 1B 32 1D 4C 00 00 1D 57 80 01 1B 61 01 1B 45 01 1D 21 11 41 0A 1D 21 00 1B 45 00 1B 61 00");
   });
   it("refuses to encode for a browser profile", () => {
     expect(() => encodeTicket([], p("browser-80"))).toThrow();
@@ -63,7 +65,8 @@ describe("wrapping never truncates", () => {
   });
   it("non-ASCII text is folded, never sent as raw multibyte", () => {
     const bytes = encodeTicket([{ kind: "text", text: "Café – crème 🍦" }], p("escpos-58"));
-    expect(Array.from(bytes).every((b) => b < 0x80)).toBe(true);
+    // The 15-byte header is control bytes (GS W 384 = 80 01); everything after it is the text.
+    expect(Array.from(bytes).slice(15).every((b) => b < 0x80)).toBe(true);
   });
 });
 

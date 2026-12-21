@@ -30,6 +30,7 @@ vi.mock("@/lib/location", () => ({ useLocations: () => state.loc }));
 vi.mock("@/hooks/use-toast", () => ({ toast: vi.fn(), useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/lib/pos-printing/runtime", () => ({
   resolveActiveProfile: () => ({ protocol: state.protocol }),
+  isLabelPrintingActive: () => false,
   printKitchenTicketsViaBridge: vi.fn(),
 }));
 

@@ -157,6 +157,17 @@ export async function printReceiptViaBridge(doc: ReceiptDocument, jobId: string,
   return { handled: true, ok: false, message: (r as { message: string }).message };
 }
 
+/**
+ * True when this till prints drink labels: the label profile is enabled AND the
+ * receipt profile is ESC/POS via the bridge (labels only exist on that path).
+ * False for every client without a label printer, whose kitchen tickets keep
+ * following the business/menu rules exactly as before.
+ */
+export function isLabelPrintingActive(tenantPaperWidthMm?: number | null, locationId: string | null = ctx.locationId): boolean {
+  if (resolveActiveProfile(tenantPaperWidthMm, locationId).protocol !== "escpos") return false;
+  return loadLabelProfile(scopeFor(locationId)).enabled;
+}
+
 export interface KitchenBridgeResult extends ReceiptBridgeResult {
   /** Tickets that did not reach the printer (retry the same jobId to send only these). */
   failed?: number;
@@ -188,13 +199,17 @@ export async function printKitchenTicketsViaBridge(
   let message: string | undefined;
   // Opt-in (default off): drink tickets go to the label printer as TSPL labels instead.
   const label = loadLabelProfile(scopeFor(ctx.locationId));
+  // With labels on, the drinks leave the ESC/POS set (they become labels), so the
+  // slips that remain are numbered among themselves ("KITCHEN" alone, not "4 of 4").
+  const slips = label.enabled ? tickets.filter((t) => !isDrinkTicket(t)) : tickets;
   for (const [i, t] of tickets.entries()) {
     if (label.enabled && isDrinkTicket(t)) continue; // printed as labels below
     const id = `${jobId}:${i + 1}`;
     if (!dedupe.claim(id)) continue; // already sent
+    const shown = label.enabled ? { ...t, index: slips.indexOf(t) + 1, count: slips.length } : t;
     let r;
     try {
-      r = await bridge().print(id, profile.bridgePrinter, encodeTicket(kitchenTicketToLines(t, opts), profile));
+      r = await bridge().print(id, profile.bridgePrinter, encodeTicket(kitchenTicketToLines(shown, opts), profile));
     } catch {
       r = { ok: false as const, reason: "unreachable" as const, message: "The print bridge could not be reached" };
     }

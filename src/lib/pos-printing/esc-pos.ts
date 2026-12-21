@@ -29,6 +29,26 @@ export const CMD_SIZE_DOUBLE = [GS, 0x21, 0x11] as const; // double width + heig
 /** GS V 66 0: feed to the cutter and partial cut. Only when profile.cutter. */
 export const CMD_CUT = [GS, 0x56, 0x42, 0x00] as const;
 
+/** ESC M 0: select Font A (12x24 -> 48 columns on 576 dots, 32 on 384). */
+export const CMD_FONT_A = [ESC, 0x4d, 0x00] as const;
+/** ESC 2: default line spacing (1/6 inch). */
+export const CMD_LINE_SPACING_DEFAULT = [ESC, 0x32] as const;
+/** GS L 0 0: left margin 0. */
+export const CMD_LEFT_MARGIN_ZERO = [GS, 0x4c, 0x00, 0x00] as const;
+/** GS W nL nH: printing-area width in dots (the encoder's column count is derived from it). */
+export function printAreaWidth(dots: number): number[] {
+  const d = Math.max(1, Math.min(0xffff, Math.floor(dots)));
+  return [GS, 0x57, d & 0xff, (d >> 8) & 0xff];
+}
+
+/**
+ * Lines fed before a CUTTER profile's cut. GS V 66 0 itself feeds the paper to
+ * the blade, so only a token feed is added on top (the old default stacked a
+ * 4-line feed on that and left a hand-width of blank paper). Profiles without a
+ * cutter keep profile.feedLinesAfter (they need it to clear the tear bar).
+ */
+export const CUTTER_TAIL_FEED_LINES = 1;
+
 export function feed(lines: number): number[] {
   const n = Math.max(0, Math.min(255, Math.floor(lines)));
   return n === 0 ? [] : [ESC, 0x64, n]; // ESC d n
@@ -137,7 +157,13 @@ export function renderTicketText(lines: TicketLine[], charsPerLine: number): str
 export function encodeTicket(lines: TicketLine[], profile: PrinterProfile): Uint8Array {
   if (profile.protocol !== "escpos") throw new Error("encodeTicket needs an escpos profile");
   const cpl = profile.charsPerLine;
-  const bytes: number[] = [...CMD_INIT];
+  // Do not rely on the printer's power-on defaults: set font A, line spacing,
+  // left margin and the printing-area width the column count assumes. Without
+  // the width command a printer whose default area is narrower than the profile
+  // (e.g. 512 dots = 42 columns on an 80 mm roll) wraps the last characters of
+  // every full-width line: separators come out the wrong width and the "R" of
+  // "R135.00" is left behind on the previous line.
+  const bytes: number[] = [...CMD_INIT, ...CMD_FONT_A, ...CMD_LINE_SPACING_DEFAULT, ...CMD_LEFT_MARGIN_ZERO, ...printAreaWidth(profile.dotsPerLine)];
   for (const l of lines) {
     if (l.kind === "rule") {
       bytes.push(...ascii("-".repeat(cpl)), LF);
@@ -157,7 +183,7 @@ export function encodeTicket(lines: TicketLine[], profile: PrinterProfile): Uint
       if (l.align === "center") bytes.push(...CMD_ALIGN_LEFT);
     }
   }
-  bytes.push(...feed(profile.feedLinesAfter));
+  bytes.push(...feed(profile.cutter ? Math.min(profile.feedLinesAfter, CUTTER_TAIL_FEED_LINES) : profile.feedLinesAfter));
   if (profile.cutter) bytes.push(...CMD_CUT);
   return Uint8Array.from(bytes);
 }

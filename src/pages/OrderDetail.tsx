@@ -7,7 +7,7 @@ import type { MenuCategoryEntry, MenuItemEntry, Order } from "@/types";
 import type { ReceiptDocument } from "@/types/receipt";
 import { fetchReceiptDocument, reprintReceiptDocument } from "@/lib/receipts";
 import { formatCurrency, formatDateTime, getStatusColor, cn } from "@/lib/utils";
-import { printReceiptViaBridge } from "@/lib/pos-printing/runtime";
+import { isLabelPrintingActive, printReceiptViaBridge } from "@/lib/pos-printing/runtime";
 import StatusActions from "@/components/StatusActions";
 import CollectOrderButton, { usesCollectedOrderButton } from "@/components/CollectOrderButton";
 import DeliveryFeePanel from "@/components/DeliveryFeePanel";
@@ -66,7 +66,7 @@ export default function OrderDetail() {
   // overrides are ignored and this screen prints one combined slip, as before.
   // include_inactive so a product switched off since the sale still resolves
   // the same way; a product deleted since falls back to the business mode.
-  const kitchenRulesWanted = isKitchenTicketMode(posSettings?.kitchen_ticket_mode);
+  const kitchenRulesWanted = isKitchenTicketMode(posSettings?.kitchen_ticket_mode) || (!!posSettings && isLabelPrintingActive(posSettings.receipt_paper_width_mm));
   const kitchenMenuItems = useQuery<MenuItemEntry[]>({
     queryKey: ["kitchen-rules-items"],
     queryFn: () => apiClient.get<MenuItemEntry[]>("/v1/business/menu/items?include_inactive=true"),

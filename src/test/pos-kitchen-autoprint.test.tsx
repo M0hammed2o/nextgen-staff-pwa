@@ -167,12 +167,12 @@ describe("POS kitchen slips after a sale", () => {
     expect(prints[1].texts[0]).toContain("5 x Ai-Scream");
   });
 
-  it("CONSOLIDATED mode chosen: one slip with the order total", async () => {
+  it("CONSOLIDATED mode chosen: one slip, and the kitchen slip carries no prices", async () => {
     settings.kitchen_ticket_mode = "CONSOLIDATED";
     await ringUpAndPay();
     await waitFor(() => expect(prints).toHaveLength(2), { timeout: 3000 });
     expect(prints[1].kitchenSlips).toBe(1);
-    expect(prints[1].texts[0]).toContain("Total:");
+    expect(prints[1].texts[0]).not.toMatch(/Total|R\s?\d|60\.00/);
   });
 
   it.each([
