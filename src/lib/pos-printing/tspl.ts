@@ -40,7 +40,7 @@ export const DEFAULT_LABEL_GEOMETRY: LabelGeometry = { widthMm: 50, heightMm: 30
 /** Blank border kept on all four sides, mm. */
 export const LABEL_MARGIN_MM = 2;
 /** Vertical space between printed rows, in dots at 203 dpi (scaled for 300). */
-const ROW_SPACING_203 = 4;
+const ROW_SPACING_203 = 8;
 
 export interface FontMetric {
   charW: number;
