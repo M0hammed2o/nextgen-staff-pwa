@@ -237,3 +237,17 @@ describe("label printer routing", () => {
     expect(sent).toHaveLength(0);
   });
 });
+
+import { tsplProgram as _tp, normaliseGeometry as _ng } from "@/lib/pos-printing/tspl";
+describe("label vertical offset (physical calibration)", () => {
+  it("emits no SHIFT when the offset is zero or absent", () => {
+    expect(_tp([], { widthMm: 40, heightMm: 30, gapMm: 2, dpi: 203 })).not.toContain("SHIFT");
+  });
+  it("emits SHIFT in dots before CLS (-10.5 mm at 203 dpi = -84)", () => {
+    const p = _tp([], { widthMm: 40, heightMm: 30, gapMm: 2, dpi: 203, offsetMm: -10.5 });
+    expect(p).toContain("SHIFT -84\r\nCLS");
+  });
+  it("clamps the offset to +/-30 mm", () => {
+    expect(_ng({ offsetMm: -99 }).offsetMm).toBe(-30);
+  });
+});

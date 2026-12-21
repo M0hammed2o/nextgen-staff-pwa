@@ -31,6 +31,8 @@ export interface LabelGeometry {
   /** Gap between labels, mm (0 for black-mark/continuous media). */
   gapMm: number;
   dpi: LabelDpi;
+  /** Vertical print offset in mm (TSPL SHIFT), negative = up. Optional; 0/absent emits nothing. Set per till after a physical test. */
+  offsetMm?: number;
 }
 
 export const DEFAULT_LABEL_GEOMETRY: LabelGeometry = { widthMm: 50, heightMm: 30, gapMm: 2, dpi: 203 };
@@ -66,11 +68,13 @@ const clamp = (n: unknown, lo: number, hi: number, fallback: number): number => 
 /** Safe geometry from anything (storage, a form): out-of-range values are clamped, junk gets the default. */
 export function normaliseGeometry(raw: unknown): LabelGeometry {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const offsetMm = clamp(r.offsetMm, -30, 30, 0);
   return {
     widthMm: clamp(r.widthMm, 20, 104, DEFAULT_LABEL_GEOMETRY.widthMm),
     heightMm: clamp(r.heightMm, 20, 200, DEFAULT_LABEL_GEOMETRY.heightMm),
     gapMm: clamp(r.gapMm, 0, 10, DEFAULT_LABEL_GEOMETRY.gapMm),
     dpi: r.dpi === 300 ? 300 : 203,
+    ...(offsetMm !== 0 ? { offsetMm } : {}),
   };
 }
 
@@ -187,8 +191,10 @@ export function tsplProgram(elements: LabelElement[], geometry: LabelGeometry, c
     `GAP ${mm(g.gapMm)} mm,0 mm`,
     "DIRECTION 1",
     "REFERENCE 0,0",
-    "CLS",
   ];
+  const shift = Math.round(((g.offsetMm ?? 0) * g.dpi) / 25.4);
+  if (shift !== 0) out.push(`SHIFT ${shift}`);
+  out.push("CLS");
   for (const e of elements) {
     if (e.kind === "text") out.push(`TEXT ${e.x},${e.y},"${e.font}",0,${e.xMul},${e.yMul},"${escapeText(e.text)}"`);
     else if (e.kind === "box") out.push(`BOX ${e.x1},${e.y1},${e.x2},${e.y2},${e.thickness}`);

@@ -216,6 +216,9 @@ export default function PrinterTest() {
             <label className="flex items-center gap-2">Gap mm
               <input aria-label="Label gap mm" type="number" className="h-9 w-16 rounded border border-border bg-background px-2" value={label.geometry.gapMm} onChange={(e) => updateLabel({ ...label, geometry: { ...label.geometry, gapMm: Number(e.target.value) } })} />
             </label>
+            <label className="flex items-center gap-2">Offset mm (minus = up)
+                <input aria-label="Label vertical offset mm" type="number" step="0.5" className="h-9 w-16 rounded border border-border bg-background px-2" value={label.geometry.offsetMm ?? 0} onChange={(e) => updateLabel({ ...label, geometry: { ...label.geometry, offsetMm: Number(e.target.value) } })} />
+              </label>
             <label className="flex items-center gap-2">Resolution
               <select aria-label="Label dpi" className="h-9 rounded border border-border bg-background" value={label.geometry.dpi} onChange={(e) => updateLabel({ ...label, geometry: { ...label.geometry, dpi: e.target.value === "300" ? 300 : 203 } })}>
                 <option value="203">203 dpi</option><option value="300">300 dpi</option>
