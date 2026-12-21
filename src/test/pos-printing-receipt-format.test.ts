@@ -8,12 +8,13 @@ import type { Order } from "@/types";
 
 const p = (id: string) => BUILTIN_PROFILES.find((x) => x.id === id)! as PrinterProfile;
 
-describe("receipt layout at 48 (80 mm) and 32 (58 mm) columns", () => {
+describe("receipt layout at 42 (80 mm) and 32 (58 mm) columns", () => {
   it("currency symbol and amount are one token, right-aligned, on every priced line", () => {
-    expect(moneyToken("R35.00")).toBe("R 35.00");
-    expect(moneyToken("-R5.00")).toBe("-R 5.00");
-    expect(moneyToken("R0.00")).toBe("R 0.00");
-    for (const [mm, cpl] of [[80, 48], [58, 32]] as const) {
+    expect(moneyToken("R35.00")).toBe("R35.00");
+    expect(moneyToken("R 39.00")).toBe("R39.00");
+    expect(moneyToken("-R5.00")).toBe("-R5.00");
+    expect(moneyToken("R0.00")).toBe("R0.00");
+    for (const [mm, cpl] of [[80, 42], [58, 32]] as const) {
       const rows = renderTicketText(receiptToLines(sampleReceipt(mm, 6)), cpl);
       for (const r of rows) {
         expect(r.length).toBeLessThanOrEqual(cpl);
@@ -21,7 +22,7 @@ describe("receipt layout at 48 (80 mm) and 32 (58 mm) columns", () => {
         expect(r).not.toMatch(/R\s{2,}\d/);
         expect(r).not.toMatch(/\bR$/);
       }
-      expect(rows.some((r) => r.length === cpl && /R \d+\.\d\d$/.test(r))).toBe(true);
+      expect(rows.some((r) => r.length === cpl && /R\d+\.\d\d$/.test(r))).toBe(true);
     }
   });
 
@@ -79,5 +80,55 @@ describe("kitchen slips carry no prices", () => {
     expect(rows).not.toMatch(/TOTAL|R ?\d/i);
     expect(rows).toContain("1x Cone");
     expect(rows).toContain("2026-12-22 00:30");
+  });
+});
+
+
+import { receiptProfile, BUILTIN_PROFILES as _BP, RECEIPT_COLUMNS_80MM } from "@/lib/pos-printing/profiles";
+import { encodeTicket as _enc } from "@/lib/pos-printing/esc-pos";
+describe("80 mm customer receipt fits the BTP-U60 (42 columns, receipt only)", () => {
+  const p80 = _BP.find((p) => p.protocol === "escpos" && p.paperWidthMm === 80)!;
+  const doc = () => {
+    const d = sampleReceipt(80, 3);
+    d.lines = [
+      { quantity: 1, name: "Brown Sugar Boba Milk Tea Large With Extra Pearls", amount_display: "R39.00", modifiers: [{ label: "Size: Large", amount_cents: 500, amount_display: "R5.00" }] },
+      { quantity: 2, name: "Mango Sago", amount_display: "R110.00", modifiers: [] },
+    ] as any;
+    d.totals = { ...d.totals, subtotal_display: "R154.00", discount_display: "-R10.00", total_display: "R144.00" } as any;
+    d.payment = { ...d.payment, method: "CASH", cash_tendered_display: "R200.00", change_due_display: "R56.00" } as any;
+    return d;
+  };
+  it("uses 42 columns / 512 dots at 80 mm and leaves 58 mm and kitchen profiles alone", () => {
+    expect(RECEIPT_COLUMNS_80MM).toBe(42);
+    expect(receiptProfile(p80).charsPerLine).toBe(42);
+    expect(receiptProfile(p80).dotsPerLine).toBe(512);
+    expect(p80.charsPerLine).toBe(48);
+    const p58 = _BP.find((p) => p.protocol === "escpos" && p.paperWidthMm === 58)!;
+    expect(receiptProfile(p58)).toEqual(p58);
+  });
+  it("no line exceeds 42, dividers are exactly 42, prices stay whole at the right edge", () => {
+    const rows = renderTicketText(receiptToLines(doc()), 42);
+    for (const r of rows) expect(r.length).toBeLessThanOrEqual(42);
+    expect(rows.filter((r) => /^-+$/.test(r)).every((r) => r.length === 42)).toBe(true);
+    for (const amt of ["R39.00", "R5.00", "R110.00", "R154.00", "-R10.00", "R144.00", "R200.00", "R56.00"]) {
+      const row = rows.find((r) => r.endsWith(amt));
+      expect(row, amt).toBeDefined();
+      expect(row!.length).toBe(42);
+    }
+    expect(rows.some((r) => /R\s+\d/.test(r))).toBe(false);
+    expect(rows.some((r) => /^\s*R$/.test(r.trim()) || r.trim() === "R")).toBe(false);
+  });
+  it("subtotal, total, paid, tendered and change are right-aligned to the same column", () => {
+    const rows = renderTicketText(receiptToLines(doc()), 42);
+    for (const label of ["Subtotal", "TOTAL", "Paid (CASH)", "Tendered", "Change"]) {
+      const row = rows.find((r) => r.startsWith(label));
+      expect(row, label).toBeDefined();
+      expect(row!.length).toBe(42);
+    }
+  });
+  it("the encoded receipt sets a 512-dot print area (GS W 0x00 0x02)", () => {
+    const bytes = Array.from(_enc(receiptToLines(doc()), receiptProfile(p80)));
+    const i = bytes.findIndex((b, k) => b === 0x1d && bytes[k + 1] === 0x57);
+    expect(bytes.slice(i, i + 4)).toEqual([0x1d, 0x57, 0x00, 0x02]);
   });
 });

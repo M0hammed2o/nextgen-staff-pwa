@@ -19,7 +19,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
 import CustomerReceipt from "@/components/CustomerReceipt";
 import { KitchenTicketsDocument } from "@/components/KitchenTickets";
-import { BUILTIN_PROFILES, loadProfile, saveProfile, type PrinterProfile, type ProfileScope } from "@/lib/pos-printing/profiles";
+import { BUILTIN_PROFILES, loadProfile, receiptProfile, saveProfile, type PrinterProfile, type ProfileScope } from "@/lib/pos-printing/profiles";
 import { encodeTicket, renderTicketText, type TicketLine } from "@/lib/pos-printing/esc-pos";
 import { kitchenTicketToLines, receiptToLines, sampleDrinkTickets, sampleLongKitchenTicket, sampleReceipt } from "@/lib/pos-printing/documents";
 import { DEFAULT_BRIDGE_URL, loadBridgeConfig, PrintBridgeClient, saveBridgeConfig } from "@/lib/pos-printing/bridge-client";
@@ -62,7 +62,7 @@ export default function PrinterTest() {
 
   async function printSample(s: Sample) {
     const docs = linesFor(s);
-    setPreview(docs.flatMap((d, i) => [...(i ? ["", "-------- next ticket --------", ""] : []), ...renderTicketText(d, profile.charsPerLine)]));
+    setPreview(docs.flatMap((d, i) => [...(i ? ["", "-------- next ticket --------", ""] : []), ...renderTicketText(d, (s === "receipt" ? receiptProfile(profile) : profile).charsPerLine)]));
     if (profile.protocol === "browser-none") {
       setBrowserDoc(s);
       // Let React mount the print document, then open the print dialog.
@@ -84,7 +84,7 @@ export default function PrinterTest() {
     for (let i = 0; i < docs.length; i++) {
       const jobId = `test:${s}:${run}:${i}`;
       if (!dedupe.claim(jobId)) continue;
-      const r = await b.print(jobId, profile.bridgePrinter, encodeTicket(docs[i], profile));
+      const r = await b.print(jobId, profile.bridgePrinter, encodeTicket(docs[i], s === "receipt" ? receiptProfile(profile) : profile));
       if (!r.ok) dedupe.release(jobId);
       results.push(r.ok ? "printed" : (r as { message: string }).message);
     }

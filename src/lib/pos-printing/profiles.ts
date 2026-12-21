@@ -58,6 +58,17 @@ export interface PrinterProfile {
 
 export const DEFAULT_DRAWER: DrawerSettings = { enabled: false, pin: 2, onTime: 0x19, offTime: 0xfa };
 
+/**
+ * Customer RECEIPT geometry only (kitchen slips keep geometryFor). An 80 mm roll's
+ * guaranteed printable width on the SNBC BTP-U60 class is 512 dots = 42 Font A columns:
+ * at 48 columns (576 dots) Ai-CHA's printer wrapped the divider and split "R" from the
+ * amount (physical test 2026-12-22). 42 also fits printers that do print 576 dots.
+ */
+export const RECEIPT_COLUMNS_80MM = 42;
+export function receiptProfile(p: PrinterProfile): PrinterProfile {
+  return p.paperWidthMm === 80 ? { ...p, charsPerLine: RECEIPT_COLUMNS_80MM, dotsPerLine: RECEIPT_COLUMNS_80MM * 12 + 8 } : p;
+}
+
 export function geometryFor(width: PaperWidthMm): { dotsPerLine: number; charsPerLine: number } {
   return width === 58 ? { dotsPerLine: 384, charsPerLine: 32 } : { dotsPerLine: 576, charsPerLine: 48 };
 }

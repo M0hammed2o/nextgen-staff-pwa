@@ -35,7 +35,7 @@ import {
   setPrinterProfileSource,
   type DrawerAuditEvent,
 } from "./pos-hooks";
-import { loadProfile, normaliseProfile, type PrinterProfile, type ProfileScope } from "./profiles";
+import { receiptProfile, loadProfile, normaliseProfile, type PrinterProfile, type ProfileScope } from "./profiles";
 
 export interface PosPrintingContext {
   businessId: string | null;
@@ -148,7 +148,7 @@ export async function printReceiptViaBridge(doc: ReceiptDocument, jobId: string,
   if (!dedupe.claim(jobId)) return { handled: true, ok: true, message: "Already sent" };
   let r;
   try {
-    r = await bridge().print(jobId, profile.bridgePrinter, encodeTicket(receiptToLines(doc), profile));
+    r = await bridge().print(jobId, profile.bridgePrinter, encodeTicket(receiptToLines(doc), receiptProfile(profile)));
   } catch {
     r = { ok: false as const, reason: "unreachable" as const, message: "The print bridge could not be reached" };
   }

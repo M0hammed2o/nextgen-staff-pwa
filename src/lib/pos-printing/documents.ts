@@ -17,11 +17,11 @@ import type { CustomItemLineInput } from "./pos-hooks";
 import { formatPrintDateTime } from "./time";
 
 /**
- * Currency symbol and amount are ONE right-aligned token: the backend's "R35.00"
- * is printed "R 35.00" (never split across the line by the pairing/wrapping).
+ * Currency symbol and amount are ONE right-aligned token with no inner space
+ * ("R39.00", "-R5.00"), so pairing/wrapping can never split them.
  */
 export function moneyToken(display: string): string {
-  return display.replace(/^(-?)R(?=\d)/, "$1R ");
+  return display.trim().replace(/^(-?)R\s+(?=\d)/, "$1R");
 }
 
 const MODE_LABEL: Record<string, string> = { DINE_IN: "Dine in", PICKUP: "Takeaway", DELIVERY: "Delivery" };
