@@ -30,6 +30,7 @@ import { useLocations } from "@/lib/location";
 import { usePwaInstall } from "@/lib/pwa-install";
 import { loadLabelProfile, saveLabelProfile, type LabelPrinterProfile } from "@/lib/pos-printing/label-profile";
 import { encodeTspl, normaliseGeometry, testPatternElements } from "@/lib/pos-printing/tspl";
+import { loadOnlineAutoPrintEnabled, saveOnlineAutoPrintEnabled } from "@/lib/pos-printing/online-auto-print";
 
 type Sample = "receipt" | "kitchen" | "drinks";
 
@@ -45,6 +46,8 @@ export default function PrinterTest() {
   const [browserDoc, setBrowserDoc] = useState<Sample | null>(null);
   const [label, setLabel] = useState<LabelPrinterProfile>(() => loadLabelProfile(scope));
   const [preview, setPreview] = useState<string[]>([]);
+  const autoScope = useMemo(() => ({ businessId: scope.businessId, locationId: scope.locationId }), [scope.businessId, scope.locationId]);
+  const [autoOnline, setAutoOnline] = useState(() => loadOnlineAutoPrintEnabled(autoScope));
   const pwa = usePwaInstall();
 
   const bridge = () => new PrintBridgeClient(loadBridgeConfig());
@@ -166,6 +169,23 @@ export default function PrinterTest() {
               </label>
             </div>
           )}
+          <div className="space-y-1 border-t border-border pt-3">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                aria-label="Automatically print new online orders"
+                checked={autoOnline}
+                onChange={(e) => { setAutoOnline(e.target.checked); saveOnlineAutoPrintEnabled(autoScope, e.target.checked); }}
+              />
+              Automatically print new online orders
+            </label>
+            <p className="text-xs text-muted-foreground">Turn this on at one till per location only.</p>
+            {profile.protocol !== "escpos" && (
+              <p role="note" className="text-xs text-muted-foreground">
+                Requires the print bridge (an ESC/POS profile). With a browser-print profile nothing prints automatically.
+              </p>
+            )}
+          </div>
           <p className="text-xs text-muted-foreground">
             {profile.paperWidthMm} mm roll: {profile.dotsPerLine} dots, {profile.charsPerLine} characters per line.{" "}
             {profile.protocol === "browser-none"

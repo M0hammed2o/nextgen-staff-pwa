@@ -5,6 +5,7 @@ import { LocationProvider } from "@/lib/location";
 import LocationBanner from "@/components/LocationBanner";
 import RegisterPrompt from "@/components/RegisterPrompt";
 import PosPrintingRuntime from "@/lib/pos-printing/PosPrintingRuntime";
+import OnlineOrderAutoPrinter from "@/components/OnlineOrderAutoPrinter";
 import { BrandProvider } from "@/lib/brand-provider";
 import { BrandSync } from "@/components/BrandSync";
 import { TouchKeyboardProvider } from "@/lib/touch-keyboard";
@@ -56,6 +57,7 @@ const App = () => (
           <LocationBanner />
           <RegisterPrompt />
           <PosPrintingRuntime />
+          <OnlineOrderAutoPrinter />
         </HideOnCustomerDisplay>
         <Routes>
           <Route path="/login" element={<Login />} />
