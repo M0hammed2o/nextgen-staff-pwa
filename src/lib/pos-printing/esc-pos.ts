@@ -122,15 +122,16 @@ export function wrapText(text: string, width: number, indent = 0): string[] {
 
 export type TicketLine =
   | { kind: "text"; text: string; align?: "left" | "center"; bold?: boolean; big?: boolean; indent?: number }
-  | { kind: "pair"; left: string; right: string; bold?: boolean }
-  | { kind: "rule" }
+  | { kind: "pair"; left: string; right: string; bold?: boolean; indent?: number }
+  /** "-" (default) separates item blocks; "=" frames the header and totals. */
+  | { kind: "rule"; char?: "-" | "=" }
   | { kind: "blank" };
 
 /** Left text with a right-aligned amount; the amount never wraps, the left side wraps above it. */
-export function pairLines(left: string, right: string, width: number): string[] {
+export function pairLines(left: string, right: string, width: number, indent = 0): string[] {
   const r = toPrinterText(right);
   const room = Math.max(1, width - r.length - 1);
-  const lefts = wrapText(left, room);
+  const lefts = wrapText(left, room, indent);
   const last = lefts.pop() ?? "";
   return [...lefts, last + " ".repeat(Math.max(1, width - last.length - r.length)) + r];
 }
@@ -145,9 +146,9 @@ function ascii(s: string): number[] {
 export function renderTicketText(lines: TicketLine[], charsPerLine: number): string[] {
   const out: string[] = [];
   for (const l of lines) {
-    if (l.kind === "rule") out.push("-".repeat(charsPerLine));
+    if (l.kind === "rule") out.push((l.char ?? "-").repeat(charsPerLine));
     else if (l.kind === "blank") out.push("");
-    else if (l.kind === "pair") out.push(...pairLines(l.left, l.right, charsPerLine));
+    else if (l.kind === "pair") out.push(...pairLines(l.left, l.right, charsPerLine, l.indent ?? 0));
     else out.push(...wrapText(l.text, l.big ? Math.floor(charsPerLine / 2) : charsPerLine, l.indent ?? 0));
   }
   return out;
@@ -166,12 +167,12 @@ export function encodeTicket(lines: TicketLine[], profile: PrinterProfile): Uint
   const bytes: number[] = [...CMD_INIT, ...CMD_FONT_A, ...CMD_LINE_SPACING_DEFAULT, ...CMD_LEFT_MARGIN_ZERO, ...printAreaWidth(profile.dotsPerLine)];
   for (const l of lines) {
     if (l.kind === "rule") {
-      bytes.push(...ascii("-".repeat(cpl)), LF);
+      bytes.push(...ascii((l.char ?? "-").repeat(cpl)), LF);
     } else if (l.kind === "blank") {
       bytes.push(LF);
     } else if (l.kind === "pair") {
       if (l.bold) bytes.push(...CMD_BOLD_ON);
-      for (const s of pairLines(l.left, l.right, cpl)) bytes.push(...ascii(s), LF);
+      for (const s of pairLines(l.left, l.right, cpl, l.indent ?? 0)) bytes.push(...ascii(s), LF);
       if (l.bold) bytes.push(...CMD_BOLD_OFF);
     } else {
       if (l.align === "center") bytes.push(...CMD_ALIGN_CENTER);

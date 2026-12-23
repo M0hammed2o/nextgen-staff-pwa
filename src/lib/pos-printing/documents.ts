@@ -41,20 +41,24 @@ export function kitchenTicketToLines(t: KitchenTicket, opts: { businessName?: st
   if (t.customerName) out.push({ kind: "text", text: `Name: ${t.customerName}` });
   if (t.phoneNumber) out.push({ kind: "text", text: `Phone: ${t.phoneNumber}` });
   if (t.deliveryAddress) out.push({ kind: "text", text: `Address: ${t.deliveryAddress}` });
-  out.push({ kind: "rule" });
+  out.push({ kind: "rule", char: "=" });
   if (t.lines.length === 0) out.push({ kind: "text", text: "No items" });
-  for (const line of t.lines) {
+  // One block per item: the item in bold capitals, its options and add-ons
+  // indented under it with "+", a thin rule between items.
+  t.lines.forEach((line, i) => {
+    if (i > 0) out.push({ kind: "rule" });
     // A weighed line's name already carries its weight ("<name> - 0.25 kg").
-    out.push({ kind: "text", text: `${line.quantity}x ${line.name}${line.isCustom ? " (custom item)" : ""}`, bold: true });
-    if (line.isCustom && line.description) out.push({ kind: "text", text: line.description, indent: 2 });
-    for (const m of line.modifiers) out.push({ kind: "text", text: `${m.label}: ${m.value}`, indent: 2 });
-    for (const a of line.addOns) out.push({ kind: "text", text: `+ ${a.quantity > 1 ? `${a.quantity}x ` : ""}${a.name}`, indent: 2 });
-    for (const r of line.removed) out.push({ kind: "text", text: `NO ${r}`, indent: 2, bold: true });
-    if (line.note) out.push({ kind: "text", text: `${line.isCustom ? "PREP" : "Note"}: ${line.note}`, indent: 2, bold: true });
-  }
+    out.push({ kind: "text", text: `${line.quantity} x ${line.name.toUpperCase()}${line.isCustom ? " (CUSTOM ITEM)" : ""}`, bold: true });
+    if (line.isCustom && line.description) out.push({ kind: "text", text: line.description, indent: 4 });
+    for (const m of line.modifiers) out.push({ kind: "text", text: `+ ${m.label}: ${m.value}`, indent: 4 });
+    for (const a of line.addOns) out.push({ kind: "text", text: `+ ${a.quantity > 1 ? `${a.quantity} x ` : ""}${a.name}`, indent: 4 });
+    for (const r of line.removed) out.push({ kind: "text", text: `NO ${r}`, indent: 4, bold: true });
+    if (line.note) out.push({ kind: "text", text: `${line.isCustom ? "PREP" : "Note"}: ${line.note}`, indent: 4, bold: true });
+  });
+  out.push({ kind: "rule", char: "=" });
   if (t.orderNote) {
-    out.push({ kind: "rule" });
     out.push({ kind: "text", text: `ORDER NOTE: ${t.orderNote}`, bold: true });
+    out.push({ kind: "rule", char: "=" });
   }
   // Kitchen and prep slips never carry prices or totals: the kitchen makes the
   // order, the customer receipt is where money appears.
@@ -68,19 +72,22 @@ export function receiptToLines(d: ReceiptDocument): TicketLine[] {
   for (const s of [h.branch_name, h.address, h.phone, h.vat_number ? `VAT No: ${h.vat_number}` : null, ...h.extra_lines]) if (s) out.push({ kind: "text", text: s, align: "center" });
   if (d.footer.show_vat_invoice_label) out.push({ kind: "text", text: "TAX INVOICE", align: "center", bold: true });
   if (d.banner) out.push({ kind: "text", text: `*** ${d.banner} ***`, align: "center", bold: true });
-  out.push({ kind: "rule" });
+  out.push({ kind: "rule", char: "=" });
   out.push({ kind: "text", text: `Order #${d.meta.order_number}` });
   // The instant is rendered in Africa/Johannesburg here; the backend's own local string is only the fallback.
   const issued = formatPrintDateTime(d.meta.issued_at) ?? d.meta.issued_at_local;
   if (issued) out.push({ kind: "text", text: issued });
   if (d.meta.cashier_name) out.push({ kind: "text", text: `Cashier: ${d.meta.cashier_name}` });
-  out.push({ kind: "rule" });
-  for (const l of d.lines) {
-    out.push({ kind: "pair", left: `${l.quantity}x ${l.name}`, right: moneyToken(l.amount_display) });
-    for (const m of l.modifiers) out.push(m.amount_display ? { kind: "pair", left: `  ${m.label}`, right: moneyToken(m.amount_display) } : { kind: "text", text: m.label, indent: 2 });
-    if (l.note) out.push({ kind: "text", text: `Note: ${l.note}`, indent: 2 });
-  }
-  out.push({ kind: "rule" });
+  out.push({ kind: "rule", char: "=" });
+  // One block per item: name and price, add-ons indented under it with "+",
+  // a thin rule between items.
+  d.lines.forEach((l, i) => {
+    if (i > 0) out.push({ kind: "rule" });
+    out.push({ kind: "pair", left: `${l.quantity} x ${l.name}`, right: moneyToken(l.amount_display) });
+    for (const m of l.modifiers) out.push(m.amount_display ? { kind: "pair", left: `+ ${m.label}`, right: moneyToken(m.amount_display), indent: 4 } : { kind: "text", text: `+ ${m.label}`, indent: 4 });
+    if (l.note) out.push({ kind: "text", text: `Note: ${l.note}`, indent: 4 });
+  });
+  out.push({ kind: "rule", char: "=" });
   out.push({ kind: "pair", left: "Subtotal", right: moneyToken(d.totals.subtotal_display) });
   if (d.totals.discount_display) out.push({ kind: "pair", left: "Discount", right: moneyToken(d.totals.discount_display) });
   if (d.totals.vat_display) out.push({ kind: "pair", left: "VAT", right: moneyToken(d.totals.vat_display) });
@@ -88,6 +95,7 @@ export function receiptToLines(d: ReceiptDocument): TicketLine[] {
   if (d.payment.method) out.push({ kind: "pair", left: `Paid (${d.payment.method})`, right: moneyToken(d.totals.total_display) });
   if (d.payment.cash_tendered_display) out.push({ kind: "pair", left: "Tendered", right: moneyToken(d.payment.cash_tendered_display) });
   if (d.payment.change_due_display) out.push({ kind: "pair", left: "Change", right: moneyToken(d.payment.change_due_display) });
+  out.push({ kind: "rule", char: "=" });
   if (d.footer.message) {
     out.push({ kind: "blank" });
     out.push({ kind: "text", text: d.footer.message, align: "center" });

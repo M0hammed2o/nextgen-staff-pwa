@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BUILTIN_PROFILES, type PrinterProfile } from "@/lib/pos-printing/profiles";
 import { CUTTER_TAIL_FEED_LINES, encodeTicket, renderTicketText, toHex } from "@/lib/pos-printing/esc-pos";
-import { kitchenTicketToLines, moneyToken, receiptToLines, sampleReceipt } from "@/lib/pos-printing/documents";
+import { kitchenTicketToLines, moneyToken, receiptToLines, sampleLongKitchenTicket, sampleReceipt } from "@/lib/pos-printing/documents";
 import { formatPrintDateTime } from "@/lib/pos-printing/time";
 import { buildKitchenTickets } from "@/lib/kitchenTickets";
 import type { Order } from "@/types";
@@ -78,7 +78,7 @@ describe("kitchen slips carry no prices", () => {
     expect(tickets).toHaveLength(1);
     const rows = renderTicketText(kitchenTicketToLines(tickets[0]), 48).join("\n");
     expect(rows).not.toMatch(/TOTAL|R ?\d/i);
-    expect(rows).toContain("1x Cone");
+    expect(rows).toContain("1 x CONE");
     expect(rows).toContain("2026-12-22 00:30");
   });
 });
@@ -130,5 +130,44 @@ describe("80 mm customer receipt fits the BTP-U60 (42 columns, receipt only)", (
     const bytes = Array.from(_enc(receiptToLines(doc()), receiptProfile(p80)));
     const i = bytes.findIndex((b, k) => b === 0x1d && bytes[k + 1] === 0x57);
     expect(bytes.slice(i, i + 4)).toEqual([0x1d, 0x57, 0x00, 0x02]);
+  });
+});
+
+describe("slips are laid out in blocks, one per item, add-ons under their item", () => {
+  const doc = sampleReceipt(80, 3);
+  doc.lines = [
+    { quantity: 1, name: "Ai-Milk Tea Pearl (L 700 ml)", unit_amount_cents: 4800, unit_amount_display: "R48.00", amount_cents: 4800, amount_display: "R48.00", modifiers: [{ label: "Extra pearls", amount_cents: 600, amount_display: "R6.00" }, { label: "Less ice", amount_cents: 0, amount_display: null }], note: null },
+    { quantity: 2, name: "Ai-KA Americano (M 500 ml)", unit_amount_cents: 3600, unit_amount_display: "R36.00", amount_cents: 7200, amount_display: "R72.00", modifiers: [], note: null },
+  ] as typeof doc.lines;
+  const text = renderTicketText(receiptToLines(doc), 42);
+
+  it("receipt: = frames header and totals, - separates items, + add-ons are indented under their item", () => {
+    const item1 = text.findIndex((l) => l.startsWith("1 x Ai-Milk Tea Pearl"));
+    expect(item1).toBeGreaterThan(0);
+    expect(text[item1 - 1]).toBe("=".repeat(42));
+    expect(text[item1]).toMatch(/R48\.00$/);
+    expect(text[item1 + 1]).toMatch(/^ {4}\+ Extra pearls +R6\.00$/);
+    expect(text[item1 + 1]).toHaveLength(42);
+    expect(text[item1 + 2]).toBe("    + Less ice");
+    expect(text[item1 + 3]).toBe("-".repeat(42));
+    expect(text[item1 + 4]).toMatch(/^2 x Ai-KA Americano .*R72\.00$/);
+    expect(text[item1 + 5]).toBe("=".repeat(42));
+    expect(text[item1 + 6]).toMatch(/^Subtotal/);
+    const change = text.findIndex((l) => l.startsWith("Paid ("));
+    expect(text[change + 1]).toBe("=".repeat(42));
+    expect(text.every((l) => l.length <= 42)).toBe(true);
+  });
+
+  it("kitchen slip: item in capitals, + options/add-ons indented, - between items, no prices", () => {
+    const t = sampleLongKitchenTicket(2);
+    const k = renderTicketText(kitchenTicketToLines(t), 48);
+    const first = k.indexOf("1 x ICE CREAM CONE 1");
+    expect(k[first - 1]).toBe("=".repeat(48));
+    expect(k[first + 1]).toBe("    + Flavour: Vanilla, Chocolate");
+    expect(k[first + 2]).toBe("    + Topping: Sprinkles");
+    expect(k[first + 3]).toBe("-".repeat(48));
+    expect(k[first + 4]).toBe("1 x ICE CREAM CONE 2");
+    expect(k.join("\n")).not.toMatch(/R ?\d/);
+    expect(k.filter((l) => l === "=".repeat(48)).length).toBeGreaterThanOrEqual(2);
   });
 });

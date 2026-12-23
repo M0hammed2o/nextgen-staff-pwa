@@ -60,7 +60,7 @@ describe("wrapping never truncates", () => {
   it("a long kitchen ticket is one escpos document with every line", () => {
     const bytes = encodeTicket(kitchenTicketToLines(sampleLongKitchenTicket(40)), p("escpos-58"));
     const s = String.fromCharCode(...bytes).replace(/\n/g, " ");
-    expect(s).toContain("Ice cream cone 40");
+    expect(s).toContain("ICE CREAM CONE 40");
     expect(s).toContain("END OF LONG KITCHEN TICKET");
   });
   it("non-ASCII text is folded, never sent as raw multibyte", () => {

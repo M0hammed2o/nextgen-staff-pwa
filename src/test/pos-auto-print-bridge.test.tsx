@@ -181,7 +181,7 @@ describe("automatic printing after a sale: BO-000010 (1 ice cream + 3 drinks), l
     expect(receiptJobs()).toHaveLength(1);
     const receipt = decode(receiptJobs()[0].body.data_base64);
     for (const n of ["Ai-Scream Cone", "Milk Tea", "Iced Coffee", "Real Fruit Tea", "BO-000010"]) expect(receipt).toContain(n);
-    expect(receipt.match(/^1x /gm)).toHaveLength(4);
+    expect(receipt.match(/^1 x /gm)).toHaveLength(4);
     expect(receipt).toMatch(/R135\.00\n/);
     // every printed line is at most 48 columns; separators are exactly 48
     const rows = receipt.split("\n").map((r) => r.replace(/[\x00-\x1f\x7f-\xff]+/g, (m) => (m.includes("\x1b") || m.includes("\x1d") ? "" : m)));
@@ -196,8 +196,8 @@ describe("automatic printing after a sale: BO-000010 (1 ice cream + 3 drinks), l
     // 1 consolidated kitchen slip: ice cream only, no drinks, no prices, not "1 of 4"
     expect(kitchenJobs()).toHaveLength(1);
     const slip = decode(kitchenJobs()[0].body.data_base64);
-    expect(slip).toContain("Ai-Scream Cone");
-    for (const n of ["Milk Tea", "Iced Coffee", "Real Fruit Tea"]) expect(slip).not.toContain(n);
+    expect(slip).toContain("1 x AI-SCREAM CONE");
+    for (const n of ["Milk Tea", "Iced Coffee", "Real Fruit Tea"]) expect(slip.toUpperCase()).not.toContain(n.toUpperCase());
     expect(slip).not.toMatch(/R ?\d|TOTAL/);
     expect(slip).toContain("KITCHEN\n");
     expect(slip).toContain("2026-12-22 00:30");
@@ -273,7 +273,7 @@ describe("clients WITHOUT a label printer keep today's kitchen ticket behaviour"
     expect(labelJobs()).toHaveLength(0);
     const texts = kitchenJobs().map((c) => decode(c.body.data_base64));
     expect(texts[0]).toContain("KITCHEN 1 of 4");
-    expect(texts.filter((t) => t.includes("Milk Tea") || t.includes("Iced Coffee") || t.includes("Real Fruit Tea"))).toHaveLength(3);
+    expect(texts.filter((t) => /MILK TEA|ICED COFFEE|REAL FRUIT TEA/i.test(t))).toHaveLength(3);
     expect(texts.join("")).not.toMatch(/R ?\d|TOTAL/);
   });
 

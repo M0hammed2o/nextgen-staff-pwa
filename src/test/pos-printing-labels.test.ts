@@ -200,12 +200,12 @@ describe("label printer routing", () => {
     const labels = sent.filter((s) => s.profile === "LABELS");
     expect(receipt).toHaveLength(1);
     expect(labels).toHaveLength(4);
-    expect(decode64(receipt[0].data_base64)).toContain("Ice cream cone");
+    expect(decode64(receipt[0].data_base64)).toContain("ICE CREAM CONE");
     for (const l of labels) {
       const t = decode64(l.data_base64);
       expect(t.startsWith("SIZE 50 mm,30 mm\r\nGAP 2 mm,0 mm\r\n")).toBe(true);
       expect(t.endsWith("PRINT 1,1\r\n")).toBe(true);
-      expect(t).not.toContain("Ice cream cone");
+      expect(t.toUpperCase()).not.toContain("ICE CREAM CONE");
     }
     expect(decode64(labels[0].data_base64)).toContain('"1/4"');
     expect(decode64(labels[3].data_base64)).toContain('"4/4"');

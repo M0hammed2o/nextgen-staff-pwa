@@ -76,7 +76,7 @@ describe("what a kitchen ticket carries", () => {
     const t = buildKitchenTickets(noLoc, "CONSOLIDATED", null, "Till Location")[0];
     const text = renderTicketText(kitchenTicketToLines(t), 32).join("\n");
     expect(text).toContain("Till Location");
-    expect(text).toContain("(custom item)");
+    expect(text).toContain("(CUSTOM ITEM)");
     expect(text).toContain("Two scoops, house sauce");
     expect(text).toContain("PREP: warm the cone first");
     expect(buildKitchenTickets(noLoc, "CONSOLIDATED")[0]).not.toHaveProperty("locationName");
