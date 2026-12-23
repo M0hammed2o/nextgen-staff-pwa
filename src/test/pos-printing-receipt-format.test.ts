@@ -139,37 +139,50 @@ describe("80 mm customer receipt fits the BTP-U60 (42 columns, receipt only)", (
 describe("slips are laid out in blocks, one per item, add-ons under their item", () => {
   const doc = sampleReceipt(80, 3);
   doc.lines = [
-    { quantity: 1, name: "Ai-Milk Tea Pearl (L 700 ml)", unit_amount_cents: 4800, unit_amount_display: "R48.00", amount_cents: 4800, amount_display: "R48.00", modifiers: [{ label: "Extra pearls", amount_cents: 600, amount_display: "R6.00" }, { label: "Less ice", amount_cents: 0, amount_display: null }], note: null },
+    { quantity: 1, name: "Ai-Milk Tea Pearl (L 700 ml)", unit_amount_cents: 4800, unit_amount_display: "R48.00", amount_cents: 4800, amount_display: "R48.00", modifiers: [{ label: "+ Extra pearls", amount_cents: 600, amount_display: "R6.00" }, { label: "Less ice", amount_cents: 0, amount_display: null }], note: null },
     { quantity: 2, name: "Ai-KA Americano (M 500 ml)", unit_amount_cents: 3600, unit_amount_display: "R36.00", amount_cents: 7200, amount_display: "R72.00", modifiers: [], note: null },
   ] as typeof doc.lines;
   const text = renderTicketText(receiptToLines(doc), 42);
 
-  it("receipt: item with its full amount, quantity on its own line, add-ons without prices, blocks framed by rules", () => {
-    const item1 = text.findIndex((l) => l.startsWith("Ai-Milk Tea Pearl"));
-    expect(item1).toBeGreaterThan(0);
-    expect(text[item1 - 1]).toBe("=".repeat(42));
-    expect(text[item1]).toMatch(/^Ai-Milk Tea Pearl \(L 700 ml\) +R48\.00$/);
+  it("receipt: Item | Qty | Amount columns, add-ons show quantity only, blocks framed by rules", () => {
+    const head = text.findIndex((l) => l.startsWith("Item "));
+    expect(text[head - 1]).toBe("=".repeat(42));
+    expect(text[head]).toMatch(/^Item +Qty   Amount$/);
+    expect(text[head]).toHaveLength(42);
+    expect(text[head + 1]).toBe("-".repeat(42));
+    const item1 = head + 2;
+    expect(text[item1]).toMatch(/^Ai-Milk Tea Pearl \(L 700 ml\) +1   R48\.00$/);
     expect(text[item1]).toHaveLength(42);
-    expect(text[item1 + 1]).toBe("    Qty: 1");
-    expect(text[item1 + 2]).toBe("    + Extra pearls");
-    expect(text[item1 + 3]).toBe("    + Less ice");
-    expect(text[item1 + 4]).toBe("-".repeat(42));
-    expect(text[item1 + 5]).toMatch(/^Ai-KA Americano .*R72\.00$/);
-    expect(text[item1 + 6]).toBe("    Qty: 2");
-    expect(text[item1 + 7]).toBe("=".repeat(42));
-    expect(text[item1 + 8]).toMatch(/^Subtotal/);
-    const change = text.findIndex((l) => l.startsWith("Paid ("));
-    expect(text[change + 1]).toBe("=".repeat(42));
+    // the Qty digits line up under "Qty"
+    expect(text[item1].lastIndexOf("1 ")).toBe(text[head].indexOf("Qty") + 2);
+    expect(text[item1 + 1]).toMatch(/^ {4}\+ Extra pearls +1 {9}$/);
+    expect(text[item1 + 1]).toHaveLength(42);
+    expect(text[item1 + 2]).toBe("    + Less ice");
+    expect(text[item1 + 3]).toBe("-".repeat(42));
+    expect(text[item1 + 4]).toMatch(/^Ai-KA Americano .* 2   R72\.00$/);
+    expect(text[item1 + 5]).toBe("=".repeat(42));
+    expect(text[item1 + 6]).toMatch(/^Subtotal/);
+    const paid = text.findIndex((l) => l.startsWith("Paid ("));
+    expect(text[paid + 1]).toBe("=".repeat(42));
     expect(text.every((l) => l.length <= 42)).toBe(true);
-    // add-on prices are not printed: only the item amount, subtotal and payment rows carry money
     expect(text.join("\n")).not.toContain("R6.00");
+    expect(text.join("\n")).not.toContain("Qty:");
+  });
+
+  it("an add-on bought twice shows 2 in the Qty column, not in its name", () => {
+    const d3 = sampleReceipt(80, 1);
+    d3.lines = [{ ...doc.lines[0], modifiers: [{ label: "+ Boba x2", amount_cents: 1200, amount_display: "R12.00" }] }];
+    const t3 = renderTicketText(receiptToLines(d3), 42);
+    const row = t3.find((l) => l.includes("+ Boba"))!;
+    expect(row).toMatch(/^ {4}\+ Boba +2 {9}$/);
+    expect(row).not.toContain("x2");
   });
 
   it("the backend's own '+ ' prefix on add-on labels is not doubled", () => {
     const d2 = sampleReceipt(80, 1);
     d2.lines = [{ ...doc.lines[0], modifiers: [{ label: "+ Boba", amount_cents: 600, amount_display: "R6.00" }] }];
     const t2 = renderTicketText(receiptToLines(d2), 42);
-    expect(t2).toContain("    + Boba");
+    expect(t2.some((l) => /^ {4}\+ Boba +1 +$/.test(l))).toBe(true);
     expect(t2.join("\n")).not.toContain("+ +");
   });
 

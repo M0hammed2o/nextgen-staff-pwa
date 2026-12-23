@@ -29,6 +29,11 @@ function addOnText(label: string): string {
   return `+ ${label.replace(/^\s*\+\s*/, "")}`;
 }
 
+/** Right-hand receipt columns: Qty (3 wide), then Amount (9 wide, right-aligned). */
+export function receiptCols(qty: string, amount: string): string {
+  return qty.padStart(3) + amount.padStart(9);
+}
+
 const MODE_LABEL: Record<string, string> = { DINE_IN: "Dine in", PICKUP: "Takeaway", DELIVERY: "Delivery" };
 
 export function kitchenTicketToLines(t: KitchenTicket, opts: { businessName?: string; reprintNumber?: number } = {}): TicketLine[] {
@@ -85,14 +90,21 @@ export function receiptToLines(d: ReceiptDocument): TicketLine[] {
   if (issued) out.push({ kind: "text", text: issued });
   if (d.meta.cashier_name) out.push({ kind: "text", text: `Cashier: ${d.meta.cashier_name}` });
   out.push({ kind: "rule", char: "=" });
-  // One block per item: the name with the item's full amount (the backend's
-  // line total already includes every add-on and option), then the quantity
-  // on its own line, then the add-ons/options with no price of their own.
+  // Item | Qty | Amount columns. The amount is the item's full amount (the
+  // backend line total already includes every add-on and option); add-ons show
+  // their quantity in the Qty column and never a price of their own; options
+  // (e.g. "Less ice") show neither. One block per item, "-" between items.
+  out.push({ kind: "pair", left: "Item", right: receiptCols("Qty", "Amount") });
+  out.push({ kind: "rule" });
   d.lines.forEach((l, i) => {
     if (i > 0) out.push({ kind: "rule" });
-    out.push({ kind: "pair", left: l.name, right: moneyToken(l.amount_display) });
-    out.push({ kind: "text", text: `Qty: ${l.quantity}`, indent: 4 });
-    for (const m of l.modifiers) out.push({ kind: "text", text: addOnText(m.label), indent: 4 });
+    out.push({ kind: "pair", left: l.name, right: receiptCols(String(l.quantity), moneyToken(l.amount_display)) });
+    for (const m of l.modifiers) {
+      const addOn = /^\s*\+/.test(m.label);
+      const qty = addOn ? (/\sx(\d+)\s*$/.exec(m.label)?.[1] ?? "1") : "";
+      const label = addOnText(m.label.replace(/\sx\d+\s*$/, ""));
+      out.push(addOn ? { kind: "pair", left: label, right: receiptCols(qty, ""), indent: 4 } : { kind: "text", text: label, indent: 4 });
+    }
     if (l.note) out.push({ kind: "text", text: `Note: ${l.note}`, indent: 4 });
   });
   out.push({ kind: "rule", char: "=" });
