@@ -78,7 +78,8 @@ describe("kitchen slips carry no prices", () => {
     expect(tickets).toHaveLength(1);
     const rows = renderTicketText(kitchenTicketToLines(tickets[0]), 48).join("\n");
     expect(rows).not.toMatch(/TOTAL|R ?\d/i);
-    expect(rows).toContain("1 x CONE");
+    expect(rows).toContain("CONE");
+    expect(rows).toContain("Qty: 1");
     expect(rows).toContain("2026-12-22 00:30");
   });
 });
@@ -110,11 +111,13 @@ describe("80 mm customer receipt fits the BTP-U60 (42 columns, receipt only)", (
     const rows = renderTicketText(receiptToLines(doc()), 42);
     for (const r of rows) expect(r.length).toBeLessThanOrEqual(42);
     expect(rows.filter((r) => /^-+$/.test(r)).every((r) => r.length === 42)).toBe(true);
-    for (const amt of ["R39.00", "R5.00", "R110.00", "R154.00", "-R10.00", "R144.00", "R200.00", "R56.00"]) {
+    for (const amt of ["R39.00", "R110.00", "R154.00", "-R10.00", "R144.00", "R200.00", "R56.00"]) {
       const row = rows.find((r) => r.endsWith(amt));
       expect(row, amt).toBeDefined();
       expect(row!.length).toBe(42);
     }
+    // add-on/option prices are folded into the item amount, never printed on their own
+    expect(rows.some((r) => r.endsWith("R5.00"))).toBe(false);
     expect(rows.some((r) => /R\s+\d/.test(r))).toBe(false);
     expect(rows.some((r) => /^\s*R$/.test(r.trim()) || r.trim() === "R")).toBe(false);
   });
@@ -141,32 +144,45 @@ describe("slips are laid out in blocks, one per item, add-ons under their item",
   ] as typeof doc.lines;
   const text = renderTicketText(receiptToLines(doc), 42);
 
-  it("receipt: = frames header and totals, - separates items, + add-ons are indented under their item", () => {
-    const item1 = text.findIndex((l) => l.startsWith("1 x Ai-Milk Tea Pearl"));
+  it("receipt: item with its full amount, quantity on its own line, add-ons without prices, blocks framed by rules", () => {
+    const item1 = text.findIndex((l) => l.startsWith("Ai-Milk Tea Pearl"));
     expect(item1).toBeGreaterThan(0);
     expect(text[item1 - 1]).toBe("=".repeat(42));
-    expect(text[item1]).toMatch(/R48\.00$/);
-    expect(text[item1 + 1]).toMatch(/^ {4}\+ Extra pearls +R6\.00$/);
-    expect(text[item1 + 1]).toHaveLength(42);
-    expect(text[item1 + 2]).toBe("    + Less ice");
-    expect(text[item1 + 3]).toBe("-".repeat(42));
-    expect(text[item1 + 4]).toMatch(/^2 x Ai-KA Americano .*R72\.00$/);
-    expect(text[item1 + 5]).toBe("=".repeat(42));
-    expect(text[item1 + 6]).toMatch(/^Subtotal/);
+    expect(text[item1]).toMatch(/^Ai-Milk Tea Pearl \(L 700 ml\) +R48\.00$/);
+    expect(text[item1]).toHaveLength(42);
+    expect(text[item1 + 1]).toBe("    Qty: 1");
+    expect(text[item1 + 2]).toBe("    + Extra pearls");
+    expect(text[item1 + 3]).toBe("    + Less ice");
+    expect(text[item1 + 4]).toBe("-".repeat(42));
+    expect(text[item1 + 5]).toMatch(/^Ai-KA Americano .*R72\.00$/);
+    expect(text[item1 + 6]).toBe("    Qty: 2");
+    expect(text[item1 + 7]).toBe("=".repeat(42));
+    expect(text[item1 + 8]).toMatch(/^Subtotal/);
     const change = text.findIndex((l) => l.startsWith("Paid ("));
     expect(text[change + 1]).toBe("=".repeat(42));
     expect(text.every((l) => l.length <= 42)).toBe(true);
+    // add-on prices are not printed: only the item amount, subtotal and payment rows carry money
+    expect(text.join("\n")).not.toContain("R6.00");
+  });
+
+  it("the backend's own '+ ' prefix on add-on labels is not doubled", () => {
+    const d2 = sampleReceipt(80, 1);
+    d2.lines = [{ ...doc.lines[0], modifiers: [{ label: "+ Boba", amount_cents: 600, amount_display: "R6.00" }] }];
+    const t2 = renderTicketText(receiptToLines(d2), 42);
+    expect(t2).toContain("    + Boba");
+    expect(t2.join("\n")).not.toContain("+ +");
   });
 
   it("kitchen slip: item in capitals, + options/add-ons indented, - between items, no prices", () => {
     const t = sampleLongKitchenTicket(2);
     const k = renderTicketText(kitchenTicketToLines(t), 48);
-    const first = k.indexOf("1 x ICE CREAM CONE 1");
+    const first = k.indexOf("ICE CREAM CONE 1");
     expect(k[first - 1]).toBe("=".repeat(48));
-    expect(k[first + 1]).toBe("    + Flavour: Vanilla, Chocolate");
-    expect(k[first + 2]).toBe("    + Topping: Sprinkles");
-    expect(k[first + 3]).toBe("-".repeat(48));
-    expect(k[first + 4]).toBe("1 x ICE CREAM CONE 2");
+    expect(k[first + 1]).toBe("    Qty: 1");
+    expect(k[first + 2]).toBe("    + Flavour: Vanilla, Chocolate");
+    expect(k[first + 3]).toBe("    + Topping: Sprinkles");
+    expect(k[first + 4]).toBe("-".repeat(48));
+    expect(k[first + 5]).toBe("ICE CREAM CONE 2");
     expect(k.join("\n")).not.toMatch(/R ?\d/);
     expect(k.filter((l) => l === "=".repeat(48)).length).toBeGreaterThanOrEqual(2);
   });

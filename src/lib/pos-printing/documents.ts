@@ -24,6 +24,11 @@ export function moneyToken(display: string): string {
   return display.trim().replace(/^(-?)R\s+(?=\d)/, "$1R");
 }
 
+/** "+ Boba" once: the backend already prefixes add-on labels with "+ ". */
+function addOnText(label: string): string {
+  return `+ ${label.replace(/^\s*\+\s*/, "")}`;
+}
+
 const MODE_LABEL: Record<string, string> = { DINE_IN: "Dine in", PICKUP: "Takeaway", DELIVERY: "Delivery" };
 
 export function kitchenTicketToLines(t: KitchenTicket, opts: { businessName?: string; reprintNumber?: number } = {}): TicketLine[] {
@@ -48,7 +53,8 @@ export function kitchenTicketToLines(t: KitchenTicket, opts: { businessName?: st
   t.lines.forEach((line, i) => {
     if (i > 0) out.push({ kind: "rule" });
     // A weighed line's name already carries its weight ("<name> - 0.25 kg").
-    out.push({ kind: "text", text: `${line.quantity} x ${line.name.toUpperCase()}${line.isCustom ? " (CUSTOM ITEM)" : ""}`, bold: true });
+    out.push({ kind: "text", text: `${line.name.toUpperCase()}${line.isCustom ? " (CUSTOM ITEM)" : ""}`, bold: true });
+    out.push({ kind: "text", text: `Qty: ${line.quantity}`, indent: 4, bold: true });
     if (line.isCustom && line.description) out.push({ kind: "text", text: line.description, indent: 4 });
     for (const m of line.modifiers) out.push({ kind: "text", text: `+ ${m.label}: ${m.value}`, indent: 4 });
     for (const a of line.addOns) out.push({ kind: "text", text: `+ ${a.quantity > 1 ? `${a.quantity} x ` : ""}${a.name}`, indent: 4 });
@@ -79,12 +85,14 @@ export function receiptToLines(d: ReceiptDocument): TicketLine[] {
   if (issued) out.push({ kind: "text", text: issued });
   if (d.meta.cashier_name) out.push({ kind: "text", text: `Cashier: ${d.meta.cashier_name}` });
   out.push({ kind: "rule", char: "=" });
-  // One block per item: name and price, add-ons indented under it with "+",
-  // a thin rule between items.
+  // One block per item: the name with the item's full amount (the backend's
+  // line total already includes every add-on and option), then the quantity
+  // on its own line, then the add-ons/options with no price of their own.
   d.lines.forEach((l, i) => {
     if (i > 0) out.push({ kind: "rule" });
-    out.push({ kind: "pair", left: `${l.quantity} x ${l.name}`, right: moneyToken(l.amount_display) });
-    for (const m of l.modifiers) out.push(m.amount_display ? { kind: "pair", left: `+ ${m.label}`, right: moneyToken(m.amount_display), indent: 4 } : { kind: "text", text: `+ ${m.label}`, indent: 4 });
+    out.push({ kind: "pair", left: l.name, right: moneyToken(l.amount_display) });
+    out.push({ kind: "text", text: `Qty: ${l.quantity}`, indent: 4 });
+    for (const m of l.modifiers) out.push({ kind: "text", text: addOnText(m.label), indent: 4 });
     if (l.note) out.push({ kind: "text", text: `Note: ${l.note}`, indent: 4 });
   });
   out.push({ kind: "rule", char: "=" });
