@@ -89,6 +89,7 @@ export function receiptToLines(d: ReceiptDocument): TicketLine[] {
   const issued = formatPrintDateTime(d.meta.issued_at) ?? d.meta.issued_at_local;
   if (issued) out.push({ kind: "text", text: issued });
   if (d.meta.cashier_name) out.push({ kind: "text", text: `Cashier: ${d.meta.cashier_name}` });
+  if (d.meta.customers_today) out.push({ kind: "text", text: `Customers today: ${d.meta.customers_today}` });
   out.push({ kind: "rule", char: "=" });
   // Item | Qty | Amount columns. The amount is the item's full amount (the
   // backend line total already includes every add-on and option); add-ons show

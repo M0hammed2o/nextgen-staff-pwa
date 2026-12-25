@@ -134,6 +134,7 @@ export default function CustomerReceipt({ document: doc }: CustomerReceiptProps)
         {meta.order_type && <div><strong>Type:</strong> {meta.order_type}</div>}
         {meta.customer_name && <div><strong>Customer:</strong> {meta.customer_name}</div>}
         {meta.table_number && <div><strong>Table:</strong> {meta.table_number}</div>}
+        {meta.customers_today ? <div><strong>Customers today:</strong> {meta.customers_today}</div> : null}
       </div>
 
       {/* Items */}

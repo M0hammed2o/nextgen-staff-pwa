@@ -200,3 +200,16 @@ describe("slips are laid out in blocks, one per item, add-ons under their item",
     expect(k.filter((l) => l === "=".repeat(48)).length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe("customers today on the customer receipt", () => {
+  it("prints the day's customer count under the cashier when the backend sends it", () => {
+    const d = sampleReceipt(80, 1);
+    d.meta = { ...d.meta, cashier_name: "Till 1", customers_today: 14 };
+    const t = renderTicketText(receiptToLines(d), 42);
+    expect(t[t.indexOf("Cashier: Till 1") + 1]).toBe("Customers today: 14");
+  });
+  it("prints nothing when the backend does not send it (older backend)", () => {
+    const d = sampleReceipt(80, 1);
+    expect(renderTicketText(receiptToLines(d), 42).join("\n")).not.toContain("Customers today");
+  });
+});

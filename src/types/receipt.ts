@@ -108,6 +108,8 @@ export interface ReceiptMeta {
   // been reprinted before (not counting the copy currently returned).
   reprint_count: number;
   last_reprinted_at: string | null;
+  /** Customers the venue has served today up to and including this order (customer receipts; newer backends only). */
+  customers_today?: number | null;
 }
 
 export interface ReceiptFooter {
